@@ -102,6 +102,7 @@ struct Composer {
     VtGeometry geometry;
     TerminalLayout layout;
     TabPosition tabStripPosition = TabPosition::Top;
+    u16 statusThickness = 0;
     u16 tabStripThickness = 0;
     VtConfigSlot vtConfig;
     VtCellExtras extras;

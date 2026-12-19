@@ -187,13 +187,22 @@ void ComposerVtHost::requestResizeCells(u32 columns, u32 rows) {
 }
 
 void Composer::setTabStrip(TabPosition position, u16 thicknessPoints) {
-    if (position == tabStripPosition && thicknessPoints == tabStripThickness) {
+    const u16 status = opts->statusBar ? 23 : 0;
+    if (position == tabStripPosition && thicknessPoints == tabStripThickness && statusThickness == status) {
         return;
     }
+    statusThickness = status;
     tabStripPosition = position;
     tabStripThickness = thicknessPoints;
     if (layout.pixelWidth != 0 && layout.pixelHeight != 0) {
         resizeWindow(layout.pixelWidth, layout.pixelHeight);
+        if (window && geometry.cellPixelWidth && geometry.cellPixelHeight) {
+            const u32 w = layout.insetLeft + layout.insetRight + 2u * layout.borderPixels;
+            const u32 h = layout.insetTop + layout.insetBottom + 2u * layout.borderPixels;
+            window->requestMinimumSize(w + geometry.cellPixelWidth, h + geometry.cellPixelHeight);
+            window->requestResizeUnit(geometry.cellPixelWidth, geometry.cellPixelHeight, w, h);
+            window->requestFrame();
+        }
     }
 }
 
@@ -211,6 +220,7 @@ void Composer::resizeWindow(u32 width, u32 height) {
     layout.insetLeft = tabStripPosition == TabPosition::Left ? stripPixels : 0;
     layout.insetRight = tabStripPosition == TabPosition::Right ? stripPixels : 0;
     layout.insetBottom = tabStripPosition == TabPosition::Bottom ? stripPixels : 0;
+    layout.insetBottom += (u16)(statusThickness * contentScale + 0.5f);
     layout.insetTop = 0;
     const VtGridSize grid = layout.gridSize(width, height, geometry.cellPixelWidth, geometry.cellPixelHeight);
     const bool moved = layout.resize(width, height, grid.columns * geometry.cellPixelWidth, grid.rows * geometry.cellPixelHeight);

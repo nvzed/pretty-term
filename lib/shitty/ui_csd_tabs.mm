@@ -193,6 +193,8 @@ namespace {
 
         void project();
         void apply();
+        NSTextField* status = nil;
+        void updateStatus(NSView* content);
         void updateOutline(NSView* content);
         PaneOutline* outline = nil;
         CallSessionsChanged layoutChanged{this};
@@ -424,6 +426,53 @@ void CsdTabsUi::project() {
     });
 }
 
+void CsdTabsUi::updateStatus(NSView* content) {
+    const CGFloat height = composer.statusThickness;
+    if (!height) {
+        [status removeFromSuperview];
+        status = nil;
+        return;
+    }
+    if (!status) {
+        status = [NSTextField labelWithString:@""];
+        status.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
+        status.lineBreakMode = NSLineBreakByTruncatingTail;
+        status.drawsBackground = YES;
+        status.autoresizingMask = NSViewWidthSizable | (content.isFlipped ? NSViewMinYMargin : NSViewMaxYMargin);
+        [content addSubview:status];
+    }
+    const Options& opts = *composer.opts;
+    const CGFloat side = composer.tabStripThickness;
+    const CGFloat bottom = composer.tabStripPosition == TabPosition::Bottom ? side : 0;
+    const CGFloat left = composer.tabStripPosition == TabPosition::Left ? side : 0;
+    const CGFloat right = composer.tabStripPosition == TabPosition::Right ? side : 0;
+    const CGFloat y = content.isFlipped ? NSHeight(content.bounds) - height - bottom : bottom;
+    status.frame = NSMakeRect(left, y, MAX(0, NSWidth(content.bounds) - left - right), height);
+    status.backgroundColor = csdColor(opts.vt.bg, 1);
+    status.textColor = csdColor(opts.vt.fg, 1);
+    SessionSet& sessions = *composer.sessions;
+    VisiblePane focused{};
+    const size_t count = sessions.visiblePaneCount();
+    for (size_t i = 0; i < count; ++i) {
+        if (sessions.visiblePane(i, focused) && focused.focused) {
+            break;
+        }
+    }
+    Buffer format(opts.statusFormat);
+    NSMutableString* text = [NSMutableString stringWithFormat:@"  %s", format.cStr()];
+    auto replace = [&](NSString* key, NSString* value) {
+        [text replaceOccurrencesOfString:key withString:value options:0 range:NSMakeRange(0, text.length)];
+    };
+    replace(@"{tab}", [NSString stringWithFormat:@"%zu/%zu", sessions.activeIndex() + 1, sessions.count()]);
+    replace(@"{panes}", [NSString stringWithFormat:@"%zu", count]);
+    replace(@"{grid}", [NSString stringWithFormat:@"%u×%u", focused.columns, focused.rows]);
+    replace(@"{font}", [NSString stringWithFormat:@"%u", composer.fontSize]);
+    // Expand untrusted shell text last, so it cannot introduce tokens.
+    Buffer title(sessions.title(sessions.activeIndex()));
+    replace(@"{title}", [NSString stringWithUTF8String:title.cStr()] ?: @"");
+    status.stringValue = text;
+}
+
 void CsdTabsUi::updateOutline(NSView* content) {
     const Options& opts = *composer.opts;
     const size_t count = composer.sessions->visiblePaneCount();
@@ -477,6 +526,13 @@ void CsdTabsUi::apply() {
         [observer release];
     }
     applyWindowAppearance(window);
+    if (labels && composer.opts->tabPosition != TabPosition::Top) {
+        const bool bottom = composer.opts->tabPosition == TabPosition::Bottom;
+        composer.setTabStrip(composer.opts->tabPosition, bottom ? csdStripBottomHeight : csdStripSideWidth);
+    } else {
+        composer.setTabStrip(TabPosition::Top, 0);
+    }
+    updateStatus(window.contentView);
     updateOutline(window.contentView);
     if (composer.opts->tabPosition != TabPosition::Top) {
         // The title bar keeps the strip only at the top; the other edges
@@ -529,9 +585,6 @@ void CsdTabsUi::removeStripView() {
         [strip release];
         strip = nil;
     }
-    // Releasing the reservation is a no-op when none was made, so the
-    // top path can call this unconditionally.
-    composer.setTabStrip(TabPosition::Top, 0);
     if (bar == nil) {
         stopObservingWindow();
     }
@@ -570,7 +623,7 @@ void CsdTabsUi::applyStrip(NSWindow* window) {
         frame = NSMakeRect(bounds.origin.x, [content isFlipped] ? NSMaxY(bounds) - thickness : bounds.origin.y, bounds.size.width, thickness);
     }
     strip.frame = frame;
-    composer.setTabStrip(position, (u16)(thickness + 0.5));
+
     if (windowObservers[0] == nil) {
         observeWindow(window);
     }

@@ -113,6 +113,8 @@ struct Options {
     bool titleFallbackProcess = false;
     // -tabPosition: which window edge carries the tab strip.
     TabPosition tabPosition = TabPosition::Top;
+    bool statusBar = false;
+    stl::StringView statusFormat;
     Color paneBorderColor{};
     Color activePaneColor{};
     bool customPaneBorder = false;

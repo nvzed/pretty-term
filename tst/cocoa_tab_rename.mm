@@ -273,6 +273,24 @@ int main() {
         publishTabs(composer);
         assert(content.subviews.count == 1);
 
+        options->statusBar = true;
+        options->statusFormat = StringView(u8"{tab} {title}");
+        sessions.tabCount = 2;
+        options->tabPosition = TabPosition::Bottom;
+        publishTabs(composer);
+        assert(composer.statusThickness && composer.tabStripThickness);
+        NSTextField* status = nil;
+        for (NSView* view in content.subviews) {
+            if ([view isKindOfClass:NSTextField.class]) {
+                status = (NSTextField*)view;
+            }
+        }
+        assert([status.stringValue containsString:@"1/2 First title"]);
+        assert(status.frame.origin.y == composer.tabStripThickness || content.isFlipped);
+        options->statusBar = false;
+        publishTabs(composer);
+        assert(composer.statusThickness == 0);
+
         [capturedMenu release];
         NSApp.mainMenu = nil;
         puts("Cocoa tab rename regressions passed");

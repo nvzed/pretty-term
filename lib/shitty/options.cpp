@@ -83,6 +83,8 @@ namespace {
         {"boldColors", OptionKind::NoArg, "true", "false", "Brighten bold text's palette colors"},
         {"border", OptionKind::SepArg, nullptr, defaultBorder, "Border width in pixels"},
         {"config", OptionKind::SepArg, nullptr, nullptr, "Path to the TOML config file", true},
+        {"statusBar", OptionKind::NoArg, "true", "false", "Show macOS status bar"},
+        {"statusFormat", OptionKind::SepArg, nullptr, "{tab}   ·   {panes} panes   ·   {grid}   ·   {font}pt   ·   {title}", "Status text with tab, panes, grid, font and title placeholders"},
         {"paneBorderColor", OptionKind::SepArg, nullptr, nullptr, "Override idle pane divider RGB"},
         {"activePaneColor", OptionKind::SepArg, nullptr, nullptr, "Override focused pane divider and outline RGB"},
         {"activePaneWidth", OptionKind::SepArg, nullptr, "0", "Focused pane outline in macOS points (0-4)"},
@@ -1226,6 +1228,8 @@ void OptionsParser::parse() {
         StringView schemeName;
         get("colorScheme", schemeName, &schemeSource);
         colorScheme = schemeName;
+        statusBar = getBool("statusBar");
+        get("statusFormat", statusFormat);
         StringView paneColor;
         customPaneBorder = get("paneBorderColor", paneColor);
         if (customPaneBorder) {
