@@ -279,26 +279,40 @@ int main() {
         NSUInteger index = [siblings indexOfObject:content];
         assert(index > 0 && [siblings[index - 1] isKindOfClass:NSVisualEffectView.class]);
         auto titleBacking = [&]() -> NSView* {
-            NSView* view = [window standardWindowButton:NSWindowZoomButton].superview;
-            for (; view && view != content.superview; view = view.superview) {
-                for (NSView* child in view.subviews) {
-                    if ([child isKindOfClass:NSClassFromString(@"TerminalTitleBackground")]) {
-                        return child;
-                    }
+            for (NSView* child in content.superview.subviews) {
+                if ([child isKindOfClass:NSClassFromString(@"TerminalTitleBackground")]) {
+                    return child;
                 }
             }
             return nil;
         };
-        assert(titleBacking().isOpaque);
+        auto checkTitleBounds = [&]() {
+            NSView* background = titleBacking();
+            assert(background);
+            NSRect paint = [background convertRect:background.bounds toView:nil];
+            NSRect terminal = [content convertRect:content.bounds toView:nil];
+            NSArray* layers = content.superview.subviews;
+            assert([layers indexOfObject:background] < [layers indexOfObject:content]);
+            assert(background.wantsLayer && background.layer.masksToBounds);
+            assert(NSHeight(paint) > 0 && NSHeight(paint) < 100);
+            assert(NSMinY(paint) == NSMaxY(terminal));
+            assert(!NSIntersectsRect(paint, terminal));
+        };
+        checkTitleBounds();
+        [window setContentSize:NSMakeSize(1820, 1424)];
+        drainMainQueue();
+        checkTitleBounds();
         sessions.tabCount = 2;
         TabPosition edges[] = {TabPosition::Top, TabPosition::Bottom, TabPosition::Right,
                                TabPosition::Left, TabPosition::Top, TabPosition::Bottom};
         for (auto edge : edges) {
             options->tabPosition = edge;
+            options->statusBar = edge == TabPosition::Bottom;
+            options->statusFormat = StringView(u8"{tab} {title}");
             publishTabs(composer);
             NSView* backing = titleBacking();
             assert(backing && backing.isOpaque && !backing.hidden);
-            assert(NSEqualRects(backing.frame, backing.superview.bounds));
+            checkTitleBounds();
             assert(NSWidth(backing.frame) >= NSWidth(content.bounds));
             assert([backing hitTest:NSZeroPoint] == nil && backing.mouseDownCanMoveWindow);
             NSBitmapImageRep* pixels = [backing bitmapImageRepForCachingDisplayInRect:backing.bounds];
@@ -309,6 +323,7 @@ int main() {
             assert((window.titleVisibility == NSWindowTitleVisible) == (edge != TabPosition::Top));
         }
         sessions.tabCount = 1;
+        options->statusBar = false;
         options->backgroundBlur = false;
         publishTabs(composer);
         assert(titleBacking().isOpaque);

@@ -1296,21 +1296,30 @@ void CsdTabsUi::applyWindowAppearance(NSWindow* window) {
         [blurView removeFromSuperview];
         blurView = nil;
     }
-    // AppKit can rebuild the title bar when tab positions or window
-    // styles change. Look in the current container even on a color cache hit.
-    NSView* titlebar = titlebarContainer(window);
+    // Keep the opaque strip behind the Metal view, never inside an
+    // AppKit title-bar container whose bounds may include the content.
+    NSView* frame = content.superview;
     TerminalTitleBackground* backing = nil;
-    for (NSView* child in titlebar.subviews) {
+    for (NSView* child in frame.subviews) {
         if ([child isKindOfClass:TerminalTitleBackground.class]) {
             backing = (TerminalTitleBackground*)child;
             break;
         }
     }
-    if (transparent && titlebar) {
+    const NSRect bounds = frame.bounds;
+    const CGFloat top = frame.isFlipped ? NSMinY(content.frame) : NSMaxY(content.frame);
+    const CGFloat height = frame.isFlipped ? top - NSMinY(bounds) : NSMaxY(bounds) - top;
+    if (transparent && height > 0 && (window.styleMask & NSWindowStyleMaskTitled)) {
+        const NSRect stripRect = NSMakeRect(NSMinX(bounds), frame.isFlipped ? NSMinY(bounds) : top,
+                                            NSWidth(bounds), height);
         if (!backing) {
-            backing = [[[TerminalTitleBackground alloc] initWithFrame:titlebar.bounds] autorelease];
-            backing.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-            [titlebar addSubview:backing positioned:NSWindowBelow relativeTo:nil];
+            backing = [[[TerminalTitleBackground alloc] initWithFrame:stripRect] autorelease];
+            backing.wantsLayer = YES;
+            backing.layer.masksToBounds = YES;
+            backing.autoresizingMask = NSViewWidthSizable | (frame.isFlipped ? NSViewMaxYMargin : NSViewMinYMargin);
+            [frame addSubview:backing positioned:NSWindowBelow relativeTo:nil];
+        } else if (!NSEqualRects(backing.frame, stripRect)) {
+            backing.frame = stripRect;
         }
         if (!(backing->fill == bg)) {
             backing->fill = bg;
@@ -1887,7 +1896,7 @@ static NSWindow* menuWindow() {
 }
 - (void)drawRect:(NSRect)dirty {
     [csdColor(fill, 1.0) setFill];
-    NSRectFill(dirty);
+    NSRectFill(NSIntersectionRect(dirty, self.bounds));
 }
 @end
 
