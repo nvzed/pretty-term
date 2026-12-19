@@ -326,7 +326,8 @@ def compile_metal(
     template = source_path.read_text(encoding="utf-8")
     source = template.replace(
         "@OUTPUT_DECLARATION@", variant.declaration
-    ).replace("@OUTPUT_STORE@", variant.store)
+    ).replace("@OUTPUT_STORE@", "   imageStore (outputImage, position, vec4 (color, opacity));")
+    source = source.replace("#version 450", "#version 450\n#define METAL_MATERIAL 1")
 
     with tempfile.TemporaryDirectory(prefix="shitty-metal-") as directory:
         temporary = Path(directory)

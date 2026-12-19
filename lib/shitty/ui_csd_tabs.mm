@@ -209,6 +209,8 @@ namespace {
         // The last window-background fill applied for the titlebar, so
         // apply() (which runs on every title change) only touches
         // AppKit state when it actually changes.
+        NSVisualEffectView* blurView = nil;
+        bool translucent = false;
         Color lastWindowBackground{};
         bool windowBackgroundCached = false;
         bool contextMenuAssociated = false;
@@ -939,17 +941,31 @@ void CsdTabsUi::applyWindowAppearance(NSWindow* window) {
     // an explicit appearance kills the title-bar material outright,
     // leaving the wallpaper showing through in every position.)
     const Color bg = composer.opts->vt.bg;
-    // Every position fills solid: on the top edge the strip views
-    // already paint the title bar, and the fill grounds the margins
-    // around them (behind the traffic lights) in the theme color
-    // instead of the desktop showing through the transparent window.
-    if (windowBackgroundCached && lastWindowBackground == bg) {
+    // With translucent Metal output, leave the window backing clear.
+    const bool transparent = composer.opts->backgroundOpacity < 100;
+    NSView* content = window.contentView;
+    if (transparent && composer.opts->backgroundBlur) {
+        if (!blurView && content.superview) {
+            // A sibling below the Metal surface keeps text and controls sharp.
+            blurView = [[[NSVisualEffectView alloc] initWithFrame:content.frame] autorelease];
+            blurView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            blurView.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+            blurView.material = NSVisualEffectMaterialUnderWindowBackground;
+            blurView.state = NSVisualEffectStateActive;
+            [content.superview addSubview:blurView positioned:NSWindowBelow relativeTo:content];
+        }
+    } else if (blurView) {
+        [blurView removeFromSuperview];
+        blurView = nil;
+    }
+    if (windowBackgroundCached && lastWindowBackground == bg && translucent == transparent) {
         return;
     }
     windowBackgroundCached = true;
     lastWindowBackground = bg;
     window.titlebarAppearsTransparent = NO;
-    window.backgroundColor = csdColor(bg, 1.0);
+    translucent = transparent;
+    window.backgroundColor = transparent ? NSColor.clearColor : csdColor(bg, 1.0);
 }
 
 void CsdTabsUi::beginRename(size_t tabIndex, NSView* view) {

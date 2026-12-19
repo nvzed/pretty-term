@@ -86,6 +86,9 @@ layout (push_constant) uniform PushConstants
    // neighbour pane. Packed in one word to stay inside Vulkan's 128-byte
    // minimum push-constant budget.
    uint paneColumns;
+#ifdef METAL_MATERIAL
+   uint backgroundMaterial;
+#endif
 } parameters;
 
 vec3 unpackColor (uint color)
@@ -96,13 +99,18 @@ vec3 unpackColor (uint color)
       float (bitfieldExtract (color, 16, 8))) / 255.0;
 }
 
-void storePixel (ivec2 position, vec3 color)
+void storeRGBA (ivec2 position, vec3 color, float opacity)
 {
    if (position.x < 0 || position.y < 0 ||
        position.x >= int (parameters.outputWidth) ||
        position.y >= int (parameters.outputHeight))
       return;
 @OUTPUT_STORE@
+}
+
+void storePixel (ivec2 position, vec3 color)
+{
+   storeRGBA (position, color, 1.0);
 }
 
 bool selectedCoordinate (ivec2 cellPosition)
@@ -661,6 +669,18 @@ void main ()
       background = cursor;
    }
 
+   // Equal ink and paper (including concealed and blink-off glyphs)
+   // must remain indistinguishable even over a translucent surface.
+   bool invisibleInk = all (equal (foreground, background));
+   float opacity = 1.0;
+#ifdef METAL_MATERIAL
+   if (!selectedCell && !cursorHere &&
+       all (equal (background, unpackColor (parameters.backgroundMaterial))))
+   {
+      opacity = float (parameters.backgroundMaterial >> 24) / 100.0;
+      background *= opacity;
+   }
+#endif
    uint cellWidth = parameters.glyphWidth;
    ivec2 outputOrigin = ivec2 (
       int (parameters.originX + globalPosition.x * parameters.glyphWidth),
@@ -689,15 +709,17 @@ void main ()
          {
             if (faint != 0)
                intrinsicColor *= 0.5;
+            coverage = intrinsicColor.a;
             color = intrinsicColor.rgb +
                     background * (1.0 - intrinsicColor.a);
          }
          else
          {
+            if (invisibleInk) coverage = 0.0;
             color = foreground * coverage +
                     background * (1.0 - coverage);
          }
-         storePixel (outputOrigin + pixel, color);
+         storeRGBA (outputOrigin + pixel, color, opacity + coverage * (1.0 - opacity));
       }
    }
 

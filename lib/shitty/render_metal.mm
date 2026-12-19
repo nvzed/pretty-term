@@ -130,9 +130,10 @@ namespace {
         // half and right (exclusive) in the high half: a linear selection
         // run must stop at the divider, not run across the sibling pane.
         u32 paneColumns;
+        u32 backgroundMaterial;
     };
 
-    static_assert(sizeof(PushConstants) == 124, "Metal push constant layout mismatch");
+    static_assert(sizeof(PushConstants) == 128, "Metal push constant layout mismatch");
 
     struct PresentationState {
         TerminalCursor cursor;
@@ -761,7 +762,8 @@ bool MetalRendererImpl::draw() {
     clearPass.colorAttachments[0].texture = target;
     clearPass.colorAttachments[0].loadAction = MTLLoadActionClear;
     clearPass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    clearPass.colorAttachments[0].clearColor = MTLClearColorMake(clearBackground.red / 255.0, clearBackground.green / 255.0, clearBackground.blue / 255.0, 1.0);
+    const double alpha = composer.opts->backgroundOpacity / 100.0;
+    clearPass.colorAttachments[0].clearColor = MTLClearColorMake(clearBackground.red * alpha / 255.0, clearBackground.green * alpha / 255.0, clearBackground.blue * alpha / 255.0, alpha);
     id<MTLRenderCommandEncoder> clear = [commandBuffer renderCommandEncoderWithDescriptor:clearPass];
     [clear endEncoding];
 
@@ -797,6 +799,7 @@ bool MetalRendererImpl::draw() {
         updateCount,
         composer.opts->cursorKeepSelectionFg ? 1u : 0u,
         state.paneColumns,
+        packColor(clearBackground) | ((u32)composer.opts->backgroundOpacity << 24),
     };
 
     // The spirv-cross assignment for this shader: push constants at

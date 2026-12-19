@@ -113,6 +113,8 @@ struct Options {
     bool titleFallbackProcess = false;
     // -tabPosition: which window edge carries the tab strip.
     TabPosition tabPosition = TabPosition::Top;
+    u8 backgroundOpacity = 100;
+    bool backgroundBlur = false;
     bool automaticTheme = false;
     bool darkAppearance = false;
     stl::StringView lightScheme;

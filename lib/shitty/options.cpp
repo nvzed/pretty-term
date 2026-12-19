@@ -83,6 +83,8 @@ namespace {
         {"boldColors", OptionKind::NoArg, "true", "false", "Brighten bold text's palette colors"},
         {"border", OptionKind::SepArg, nullptr, defaultBorder, "Border width in pixels"},
         {"config", OptionKind::SepArg, nullptr, nullptr, "Path to the TOML config file", true},
+        {"backgroundOpacity", OptionKind::SepArg, nullptr, "100", "macOS background opacity (0-100)"},
+        {"backgroundBlur", OptionKind::NoArg, "true", "false", "Use native macOS material behind translucent cells"},
         {"automaticTheme", OptionKind::NoArg, "true", "false", "Follow macOS appearance"},
         {"lightScheme", OptionKind::SepArg, nullptr, "Builtin Tango Light", "Light appearance scheme"},
         {"darkScheme", OptionKind::SepArg, nullptr, "Builtin Tango Dark", "Dark appearance scheme"},
@@ -1221,6 +1223,8 @@ void OptionsParser::parse() {
         StringView schemeName;
         get("colorScheme", schemeName, &schemeSource);
         colorScheme = schemeName;
+        backgroundOpacity = (u8)getInteger("backgroundOpacity", 0, 100);
+        backgroundBlur = getBool("backgroundBlur");
         automaticTheme = getBool("automaticTheme");
         get("lightScheme", lightScheme);
         get("darkScheme", darkScheme);

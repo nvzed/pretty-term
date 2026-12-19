@@ -227,6 +227,17 @@ int main() {
         observer.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         assert(!composer.darkAppearance);
 
+        options->backgroundOpacity = 75;
+        options->backgroundBlur = true;
+        publishTabs(composer);
+        assert(window.backgroundColor.alphaComponent == 0);
+        auto* siblings = content.superview.subviews;
+        NSUInteger index = [siblings indexOfObject:content];
+        assert(index > 0 && [siblings[index - 1] isKindOfClass:NSVisualEffectView.class]);
+        options->backgroundOpacity = 100;
+        publishTabs(composer);
+        assert(window.backgroundColor.alphaComponent == 1);
+
         [capturedMenu release];
         NSApp.mainMenu = nil;
         puts("Cocoa tab rename regressions passed");
