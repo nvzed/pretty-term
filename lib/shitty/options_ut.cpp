@@ -40,6 +40,18 @@ namespace {
 }
 
 STD_TEST_SUITE(Options) {
+    STD_TEST(AutomaticAppearance) {
+        auto pool = ObjPool::fromMemory();
+        char program[] = "pt";
+        char flag[] = "-automaticTheme";
+        char* args[] = {program, flag, nullptr};
+        auto* light = Options::create(*pool, *Brand::generic(), args, 2);
+        args[1] = flag;
+        auto* dark = Options::create(*pool, *Brand::generic(), args, 2, OptionsLoad::Reload, false, true);
+        STD_INSIST(light->automaticTheme && dark->automaticTheme);
+        STD_INSIST(!(light->vt.bg == dark->vt.bg));
+    }
+
     STD_TEST(CursorKeepSelectionFgFlag) {
         auto pool = ObjPool::fromMemory();
         char program[] = "st";

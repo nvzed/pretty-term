@@ -83,6 +83,9 @@ namespace {
         {"boldColors", OptionKind::NoArg, "true", "false", "Brighten bold text's palette colors"},
         {"border", OptionKind::SepArg, nullptr, defaultBorder, "Border width in pixels"},
         {"config", OptionKind::SepArg, nullptr, nullptr, "Path to the TOML config file", true},
+        {"automaticTheme", OptionKind::NoArg, "true", "false", "Follow macOS appearance"},
+        {"lightScheme", OptionKind::SepArg, nullptr, "Builtin Tango Light", "Light appearance scheme"},
+        {"darkScheme", OptionKind::SepArg, nullptr, "Builtin Tango Dark", "Dark appearance scheme"},
         {"colorScheme", OptionKind::SepArg, nullptr, "default", "Named terminal color scheme"},
         {"cr", OptionKind::SepArg, nullptr, nullptr, "Cursor color"},
         {"cursorKeepSelectionFg", OptionKind::NoArg, "true", "false", "Keep selected or reverse-video text color under the block cursor"},
@@ -149,7 +152,7 @@ namespace {
     // so the parsed result owns nothing separately and dies with its
     // pool.
     struct OptionsParser final: public Options {
-        OptionsParser(ObjPool& owner, Brand& brand, char** argv, int argc, OptionsLoad load, bool desktopLaunch);
+        OptionsParser(ObjPool& owner, Brand& brand, char** argv, int argc, OptionsLoad load, bool desktopLaunch, bool dark);
 
         void initialize(int* argc, char** argv);
         void handlePrintOpts();
@@ -970,7 +973,7 @@ namespace {
     }
 }
 
-OptionsParser::OptionsParser(ObjPool& owner, Brand& brand_, char** argv, int argc, OptionsLoad load_, bool desktopLaunch_)
+OptionsParser::OptionsParser(ObjPool& owner, Brand& brand_, char** argv, int argc, OptionsLoad load_, bool desktopLaunch_, bool dark)
     : pool(owner)
     , brand(brand_)
     , commandLine(&owner)
@@ -990,6 +993,7 @@ OptionsParser::OptionsParser(ObjPool& owner, Brand& brand_, char** argv, int arg
         }
         resourceTrie = Darts::create(owner, names.data(), names.length());
     }
+    darkAppearance = dark;
     vt.brandName = brand.displayName();
     initialize(&argc, argv);
     parse();
@@ -998,8 +1002,8 @@ OptionsParser::OptionsParser(ObjPool& owner, Brand& brand_, char** argv, int arg
     }
 }
 
-Options* Options::create(ObjPool& pool, Brand& brand, char** argv, int argc, OptionsLoad load, bool desktopLaunch) {
-    return pool.make<OptionsParser>(pool, brand, argv, argc, load, desktopLaunch);
+Options* Options::create(ObjPool& pool, Brand& brand, char** argv, int argc, OptionsLoad load, bool desktopLaunch, bool dark) {
+    return pool.make<OptionsParser>(pool, brand, argv, argc, load, desktopLaunch, dark);
 }
 
 void OptionsParser::initialize(int* argc, char** argv) {
@@ -1216,6 +1220,16 @@ void OptionsParser::parse() {
         OptionSource schemeSource = OptionSource::NONE;
         StringView schemeName;
         get("colorScheme", schemeName, &schemeSource);
+        colorScheme = schemeName;
+        automaticTheme = getBool("automaticTheme");
+        get("lightScheme", lightScheme);
+        get("darkScheme", darkScheme);
+        if (!TerminalColorScheme::find(lightScheme) || !TerminalColorScheme::find(darkScheme)) {
+            raiseError(StringView(u8"unknown lightScheme or darkScheme"));
+        }
+        if (automaticTheme && schemeSource != OptionSource::CmdLine) {
+            get(darkAppearance ? "darkScheme" : "lightScheme", schemeName, &schemeSource);
+        }
         const TerminalColorScheme* scheme = TerminalColorScheme::find(schemeName);
         if (scheme == nullptr) {
             raiseError(StringView(u8"-colorScheme: unknown scheme: "), schemeName, StringView(u8"; use -listColorSchemes"));

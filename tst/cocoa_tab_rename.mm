@@ -219,7 +219,13 @@ int main() {
         assert(sessions.renamed == 0);
         assert(StringView(sessions.name) == StringView(u8"Renamed"));
         assert(window.firstResponder == content);
-        assert(content.subviews.count == 0);
+        assert(content.subviews.count == 1);
+        NSView* observer = content.subviews.firstObject;
+        assert([observer isKindOfClass:NSClassFromString(@"TerminalAppearanceObserver")]);
+        observer.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        assert(composer.darkAppearance);
+        observer.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        assert(!composer.darkAppearance);
 
         [capturedMenu release];
         NSApp.mainMenu = nil;

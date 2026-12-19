@@ -10,6 +10,7 @@
 #include "options.h"
 #include "session.h"
 #include "composer.h"
+#include "configuration.h"
 #include "pane_layout.h"
 
 #include <lib/vterm/listener.h>
@@ -74,6 +75,30 @@ namespace {
 // forming one well sunk into the window's material. The view covers the
 // tabs only and owns no model - it reads labels and the active index
 // through its owner, which outlives it.
+// Stay attached even with one tab or a non-titlebar strip.
+@interface TerminalAppearanceObserver: NSView {
+  @public
+    Composer* composer;
+}
+@end
+
+@implementation TerminalAppearanceObserver
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    if (!composer || !self.window) {
+        return;
+    }
+    NSString* match = [self.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
+    bool dark = [match isEqualToString:NSAppearanceNameDarkAqua];
+    if (dark != composer->darkAppearance) {
+        composer->darkAppearance = dark;
+        if (composer->opts->automaticTheme && composer->config) {
+            composer->config->reload();
+        }
+    }
+}
+@end
+
 @interface CsdTabBarView: NSView {
 @public
     CsdTabsUi* owner;
@@ -365,6 +390,11 @@ void CsdTabsUi::apply() {
         contextMenuAssociated = true;
         objc_setAssociatedObject(window.contentView, &csdContextMenuOwnerKey, (id)(this), OBJC_ASSOCIATION_ASSIGN);
         installContextMenuHook();
+        auto* observer = [[TerminalAppearanceObserver alloc] initWithFrame:NSZeroRect];
+        observer->composer = &composer;
+        [window.contentView addSubview:observer];
+        [observer viewDidChangeEffectiveAppearance];
+        [observer release];
     }
     applyWindowAppearance(window);
     if (composer.opts->tabPosition != TabPosition::Top) {

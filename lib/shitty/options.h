@@ -113,6 +113,11 @@ struct Options {
     bool titleFallbackProcess = false;
     // -tabPosition: which window edge carries the tab strip.
     TabPosition tabPosition = TabPosition::Top;
+    bool automaticTheme = false;
+    bool darkAppearance = false;
+    stl::StringView lightScheme;
+    stl::StringView darkScheme;
+    stl::StringView colorScheme;
     bool optical = false;
     bool showWraps = false;
     bool cursorKeepSelectionFg = false;
@@ -121,7 +126,7 @@ struct Options {
     // desktopLaunch is the launch classification captured once at startup
     // (composer.desktopLaunch); it feeds the login default and must be the
     // same value on every reload.
-    static Options* create(stl::ObjPool& pool, Brand& brand, char** argv, int argc, OptionsLoad load = OptionsLoad::Startup, bool desktopLaunch = false);
+    static Options* create(stl::ObjPool& pool, Brand& brand, char** argv, int argc, OptionsLoad load = OptionsLoad::Startup, bool desktopLaunch = false, bool dark = false);
 
     // Case-folds the scheme and answers from uriSchemeTrie; false until
     // the trie exists, so an unparsed instance allows nothing.

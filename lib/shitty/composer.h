@@ -126,6 +126,7 @@ struct Composer {
     // Immutable runtime configuration. The constructor installs zeroed
     // defaults for headless adapters; Config publishes parsed snapshots.
     const Options* opts = nullptr;
+    bool darkAppearance = false;
     Config* config = nullptr;
     plt::InputSink* input = nullptr;
     Renderer* renderer = nullptr;
