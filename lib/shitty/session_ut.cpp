@@ -426,11 +426,15 @@ STD_TEST_SUITE(SessionSet) {
         harness.splitVertical();
         harness.newTab();
         Vterm* const survivor = harness.sessions->activeTerminal();
+        harness.sessions->decorate(1, {2, 4});
         STD_INSIST(harness.sessions->renameTab(1, StringView(u8"keep")));
         STD_INSIST(harness.sessions->close(0));
         STD_INSIST(harness.sessions->activeTerminal() == survivor);
         STD_INSIST(harness.sessions->title(0) == StringView(u8"keep"));
+        STD_INSIST(harness.sessions->decoration(0).icon == 2);
+        STD_INSIST(harness.sessions->decoration(0).color == 4);
         harness.newTab();
+        STD_INSIST(harness.sessions->decoration(1).icon == 0);
         harness.closeTab();
         STD_INSIST(harness.sessions->activeTerminal() == survivor);
         harness.closeTab();

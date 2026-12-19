@@ -177,6 +177,7 @@ namespace {
         // Only live slots own their tab storage. Terminal arenas are
         // separate because retained cells can outlive the tab.
         struct Tab {
+            TabDecoration decoration;
             ObjPool* storage = nullptr;
             Pane* panes = nullptr;
             size_t paneCount = 0;
@@ -203,6 +204,17 @@ namespace {
         void publishWindowTitle(StringView title);
         void syncTabTitle(Tab& tab);
         StringView effectiveTitle(const Tab& tab) const;
+        TabDecoration decoration(size_t index) const override {
+            return index < count_ ? tabs[index].decoration : TabDecoration{};
+        }
+
+        void decorate(size_t index, TabDecoration value) override {
+            if (index < count_) {
+                tabs.mut(index).decoration = value;
+                publishSessionsChanged();
+            }
+        }
+
         bool renameTab(size_t index, StringView title) override;
         void newSession() override;
         void activate(size_t index) override;

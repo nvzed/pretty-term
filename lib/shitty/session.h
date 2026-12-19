@@ -39,6 +39,11 @@ enum class PaneDirection : u8 {
     Down,
 };
 
+struct TabDecoration {
+    u8 icon = 0;
+    u8 color = 0;
+};
+
 // The terminals behind one window, and which of them the window shows.
 struct SessionSet {
     // The focused pane's terminal of the active tab - the one terminal
@@ -58,6 +63,8 @@ struct SessionSet {
     virtual size_t activeIndex() const = 0;
     // The session's last published title; empty until its shell set one.
     virtual stl::StringView title(size_t index) const = 0;
+    virtual TabDecoration decoration(size_t index) const = 0;
+    virtual void decorate(size_t index, TabDecoration value) = 0;
     virtual void activate(size_t index) = 0;
     // Set (or, with an empty title, clear) the tab's manual name. A
     // manual name wins over the focused pane's published title until

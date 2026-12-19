@@ -370,6 +370,26 @@ WellStyle CsdTabsUi::style(NSAppearance* appearance) const {
     return result;
 }
 
+namespace {
+    constexpr int iconTag = 100;
+    constexpr int colorTag = 200;
+
+    static NSArray<NSString*>* tabSymbols(bool icons) {
+        return icons ? @[@"", @"⌘", @"⚙️", @"📁", @"🌐", @"🧪", @"🚀", @"🔒", @"📝"]
+                     : @[@"", @"🔴", @"🟠", @"🟡", @"🟢", @"🔵", @"🟣", @"⚪", @"⚫"];
+    }
+
+    static NSString* decoratedTitle(NSString* title, TabDecoration decoration) {
+        if (decoration.icon && decoration.icon < tabSymbols(true).count) {
+            title = [NSString stringWithFormat:@"%@  %@", tabSymbols(true)[decoration.icon], title];
+        }
+        if (decoration.color && decoration.color < tabSymbols(false).count) {
+            title = [NSString stringWithFormat:@"%@  %@", tabSymbols(false)[decoration.color], title];
+        }
+        return title;
+    }
+}
+
 void CsdTabsUi::project() {
     SessionSet* const sessions = composer.sessions;
     if (sessions == nullptr || composer.window == nullptr) {
@@ -388,7 +408,7 @@ void CsdTabsUi::project() {
             }
             Buffer label(title);
             NSString* const text = [NSString stringWithUTF8String:label.cStr()];
-            [next addObject:text == nil ? @"" : text];
+            [next addObject:decoratedTitle(text ?: @"", sessions->decoration(at))];
         }
     }
     [next retain];
@@ -848,6 +868,16 @@ void CsdTabsUi::paneMenuAction(int tag, size_t tabIndex) {
     }
     // The app-menu items carry no tab: they act on the active one.
     const size_t wanted = tabIndex == (size_t)(-1) ? sessions->activeIndex() : tabIndex;
+    if (tag >= iconTag && wanted < sessions->count()) {
+        TabDecoration decoration = sessions->decoration(wanted);
+        if (tag >= colorTag) {
+            decoration.color = (u8)(tag - colorTag);
+        } else {
+            decoration.icon = (u8)(tag - iconTag);
+        }
+        sessions->decorate(wanted, decoration);
+        return;
+    }
     switch (tag) {
         case paneMenuSplitRight:
         case paneMenuSplitDown:
@@ -904,6 +934,23 @@ namespace {
     }
 }
 
+static void addDecorationMenus(NSMenu* menu, PaneMenuActionTarget* target) {
+    for (int kind = 0; kind < 2; ++kind) {
+        const bool icons = kind == 0;
+        NSString* title = icons ? @"Tab Icon" : @"Color Label";
+        NSMenuItem* item = [menu addItemWithTitle:title action:nil keyEquivalent:@""];
+        NSMenu* choices = [[[NSMenu alloc] initWithTitle:title] autorelease];
+        item.submenu = choices;
+        NSArray* symbols = tabSymbols(icons);
+        NSArray* names = icons ? @[@"None", @"Command", @"Tools", @"Folder", @"Network", @"Tests", @"Deploy", @"Secure", @"Notes"]
+                               : @[@"None", @"Red", @"Orange", @"Yellow", @"Green", @"Blue", @"Purple", @"White", @"Black"];
+        for (NSUInteger i = 0; i < symbols.count; ++i) {
+            NSString* label = i ? [NSString stringWithFormat:@"%@  %@", symbols[i], names[i]] : names[i];
+            addMenuItem(choices, target, label, (icons ? iconTag : colorTag) + (int)i, YES, @"", 0);
+        }
+    }
+}
+
 NSMenu* CsdTabsUi::buildMenu(bool forTab, size_t tabIndex, int paneIndex) {
     NSMenu* const menu = [[NSMenu alloc] initWithTitle:@""];
     PaneMenuActionTarget* const target = [[PaneMenuActionTarget alloc] init];
@@ -946,6 +993,7 @@ NSMenu* CsdTabsUi::buildMenu(bool forTab, size_t tabIndex, int paneIndex) {
         addItem(@"New Tab", paneMenuNewTab, YES, @"t", NSEventModifierFlagCommand);
         if (tabIndex < tabCount) {
             addItem(@"Rename Tab\u2026", paneMenuRenameTab, YES, @"", 0);
+            addDecorationMenus(menu, target);
             addItem(@"Close Tab", paneMenuCloseTab, YES, @"w", NSEventModifierFlagCommand);
         }
     } else {
@@ -979,6 +1027,7 @@ void CsdTabsUi::installAppMenu() {
     [tabMenu addItem:[NSMenuItem separatorItem]];
     addMenuItem(tabMenu, target, @"Settings\u2026", paneMenuSettings, YES, @",", NSEventModifierFlagCommand);
     addMenuItem(tabMenu, target, @"Rename Tab\u2026", paneMenuRenameTab, YES, @"", 0);
+    addDecorationMenus(tabMenu, target);
     addMenuItem(tabMenu, target, @"Close Pane", paneMenuClosePane, YES, @"w", NSEventModifierFlagCommand | NSEventModifierFlagOption);
     addMenuItem(tabMenu, target, @"Close Tab", paneMenuCloseTab, YES, @"", 0);
     NSMenuItem* const header = [[NSMenuItem alloc] initWithTitle:@"Tab" action:nil keyEquivalent:@""];

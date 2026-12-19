@@ -61,6 +61,14 @@ namespace {
             return index == 0 ? StringView(u8"First title") : StringView(u8"Second title");
         }
 
+        TabDecoration labels[2]{};
+        TabDecoration decoration(size_t index) const override {
+            return labels[index];
+        }
+        void decorate(size_t index, TabDecoration value) override {
+            labels[index] = value;
+        }
+
         void activate(size_t index) override {
             active = index;
         }
@@ -191,6 +199,11 @@ int main() {
         [strip rightMouseDown:click];
         method_setImplementation(popup, original);
         assert(capturedMenu != nil);
+        activate([[capturedMenu itemWithTitle:@"Tab Icon"].submenu itemAtIndex:2]);
+        activate([[capturedMenu itemWithTitle:@"Color Label"].submenu itemAtIndex:4]);
+        assert(sessions.labels[1].icon == 2 && sessions.labels[1].color == 4);
+        assert(sessions.labels[0].icon == 0);
+        publishTabs(composer);
 
         NSMenuItem* const appRename = renameItem([NSApp.mainMenu itemWithTitle:@"Tab"].submenu);
         activate(appRename);
