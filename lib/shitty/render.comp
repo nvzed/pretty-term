@@ -672,6 +672,8 @@ void main ()
    // Equal ink and paper (including concealed and blink-off glyphs)
    // must remain indistinguishable even over a translucent surface.
    bool invisibleInk = all (equal (foreground, background));
+   bool invisibleUnderline = all (equal (underlineColor, background)) ||
+      conceal != 0 || (blink != 0 && parameters.blinkVisible == 0);
    float opacity = 1.0;
 #ifdef METAL_MATERIAL
    if (!selectedCell && !cursorHere &&
@@ -723,7 +725,9 @@ void main ()
       }
    }
 
-   if (underline != 0)
+   // Leave the premultiplied base intact where a solid decoration
+   // would reveal hidden ink. Keep independently colored underlines.
+   if (underline != 0 && (opacity == 1.0 || !invisibleUnderline))
    {
       for (uint x = 0; x < cellWidth; ++x)
       {
@@ -742,17 +746,17 @@ void main ()
       }
    }
 
-   if (strike != 0)
+   if (strike != 0 && (opacity == 1.0 || !invisibleInk))
       for (uint x = 0; x < cellWidth; ++x)
          storePixel (
             outputOrigin + ivec2 (x, parameters.glyphHeight / 2),
             foreground);
 
-   if (overline != 0)
+   if (overline != 0 && (opacity == 1.0 || !invisibleInk))
       for (uint x = 0; x < cellWidth; ++x)
          storePixel (outputOrigin + ivec2 (x, 0), foreground);
 
-   if (parameters.showWraps != 0 && wrap != 0)
+   if (parameters.showWraps != 0 && wrap != 0 && (opacity == 1.0 || !invisibleInk))
    {
       for (uint y = 0; y < parameters.glyphHeight; y += 2)
          storePixel (

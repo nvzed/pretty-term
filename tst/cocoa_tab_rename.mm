@@ -276,7 +276,7 @@ int main() {
         assert(content.subviews.count == 1);
 
         options->statusBar = true;
-        options->statusFormat = StringView(u8"{tab} {title}");
+        options->statusFormat = StringView(u8"{tab} · {panes} panes · {title} — 日本語");
         sessions.tabCount = 2;
         options->tabPosition = TabPosition::Bottom;
         publishTabs(composer);
@@ -287,7 +287,11 @@ int main() {
                 status = (NSTextField*)view;
             }
         }
-        assert([status.stringValue containsString:@"1/2 First title"]);
+        assert([status.stringValue isEqual:@"  1/2 · 1 pane · First title — 日本語"]);
+        sessions.panes = 2;
+        publishTabs(composer);
+        assert([status.stringValue isEqual:@"  1/2 · 2 panes · First title — 日本語"]);
+        sessions.panes = 1;
         assert(status.frame.origin.y == composer.tabStripThickness || content.isFlipped);
         options->statusBar = false;
         publishTabs(composer);
