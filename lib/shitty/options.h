@@ -34,6 +34,7 @@ enum class OptionSource {
     NONE,
     HardDefault,
     Config,
+    Native,
     CmdLine
 };
 

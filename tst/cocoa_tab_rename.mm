@@ -11,6 +11,7 @@
 #include <lib/vterm/listener.h>
 #include <lib/shitty/composer.h>
 #include <lib/shitty/ui_csd_tabs.h>
+#include <lib/shitty/ui_preferences.h>
 
 #include <std/lib/buffer.h>
 #include <std/mem/obj_pool.h>
@@ -173,11 +174,22 @@ namespace {
 
 int main() {
     @autoreleasepool {
-        [NSApplication sharedApplication];
-        NSApp.mainMenu = plt::cocoaBuildMainMenu(@"Pretty");
         ObjPool::Ref pool = ObjPool::fromMemory();
         Composer& composer = *pool->make<Composer>(pool.mutPtr());
         Options* const options = pool->make<Options>();
+        NSArray* arguments = NSProcessInfo.processInfo.arguments;
+        if (arguments.count == 3 && [arguments[1] isEqual:@"--publish-theme"]) {
+            NSString* path = arguments[2];
+            options->configPath = pool->intern(StringView(path.UTF8String));
+            composer.setOptions(options);
+            assert([@{@"colorScheme": @"3024 Night"} writeToFile:[path stringByAppendingString:@".ui.plist"] atomically:YES]);
+            notifyPreferencesChanged(composer);
+            return 0;
+        }
+        [NSApplication sharedApplication];
+        NSApp.mainMenu = plt::cocoaBuildMainMenu(@"Pretty");
+        NSString* configPath = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        options->configPath = pool->intern(StringView(configPath.UTF8String));
         options->tabPosition = TabPosition::Left;
         composer.setOptions(options);
         TestSessions sessions;
@@ -211,7 +223,9 @@ int main() {
         method_setImplementation(popup, original);
         assert(capturedMenu != nil);
         activate([[capturedMenu itemWithTitle:@"Tab Icon"].submenu itemAtIndex:2]);
-        activate([[capturedMenu itemWithTitle:@"Color Label"].submenu itemAtIndex:4]);
+        NSMenuItem* green = [[capturedMenu itemWithTitle:@"Color Label"].submenu itemAtIndex:4];
+        assert(NSEqualSizes(green.image.size, NSMakeSize(7, 7)));
+        activate(green);
         assert(sessions.labels[1].icon == 2 && sessions.labels[1].color == 4);
         assert(sessions.labels[0].icon == 0);
         publishTabs(composer);
@@ -306,8 +320,7 @@ int main() {
         publishTabs(composer);
         assert(composer.statusThickness == 0);
 
-        NSString* configPath = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
-        NSString* source = @"# preserve this comment\nbackgroundOpacity = 81\n";
+        NSString* source = @"# preserve this comment\nbackgroundOpacity = 81\nbg = '#112233'\nfg = '#abcdef'\ncolor1 = '#102030'\n";
         assert([source writeToFile:configPath atomically:YES encoding:NSUTF8StringEncoding error:nullptr]);
         composer.config = Config::create(composer);
         char program[] = "pt";
@@ -367,11 +380,14 @@ int main() {
         assert(table.numberOfRows == 0);
         filter(@"builtin tango light");
         assert(table.numberOfRows == 1);
-        [choose performClick:nil];
+        assert(table.action && [table sendAction:table.action to:table.target]);
         [apply performClick:nil];
         drainMainQueue();
         assert(composer.opts->colorScheme == StringView(u8"Builtin Tango Light"));
         assert(composer.opts->vt.bg == TerminalColorScheme::find(composer.opts->colorScheme)->backgroundColor());
+        const auto* selected = TerminalColorScheme::find(composer.opts->colorScheme);
+        assert(composer.opts->vt.fg == selected->foregroundColor());
+        assert(composer.opts->vt.palette[1] == selected->ansiPalette()[1]);
         [role selectItemAtIndex:2];
         [role sendAction:role.action to:role.target];
         filter(@"classic");
@@ -387,6 +403,7 @@ int main() {
         drainMainQueue();
         assert(composer.opts->backgroundOpacity == 81);
         assert(!composer.opts->automaticTheme);
+        assert(composer.opts->vt.bg.red == 0x11 && composer.opts->vt.palette[1].blue == 0x30);
         assert([[NSString stringWithContentsOfFile:configPath encoding:NSUTF8StringEncoding error:nullptr] isEqual:source]);
         [panel makeKeyAndOrderFront:nil];
         drainMainQueue();
@@ -399,6 +416,18 @@ int main() {
             NSLog(@"Close failed, key %@, ordered %@", NSApp.keyWindow, NSApp.orderedWindows);
         }
         assert(!panel.visible);
+        NSTask* peer = [[[NSTask alloc] init] autorelease];
+        peer.executableURL = NSBundle.mainBundle.executableURL;
+        peer.arguments = @[@"--publish-theme", configPath];
+        assert([peer launchAndReturnError:nullptr]);
+        [peer waitUntilExit];
+        assert(peer.terminationStatus == 0);
+        deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+        while (composer.opts->colorScheme != StringView(u8"3024 Night") && deadline.timeIntervalSinceNow > 0) {
+            [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+        }
+        assert(composer.opts->colorScheme == StringView(u8"3024 Night"));
+        assert(composer.opts->vt.bg == TerminalColorScheme::find(composer.opts->colorScheme)->backgroundColor());
         [NSFileManager.defaultManager removeItemAtPath:configPath error:nullptr];
         [NSFileManager.defaultManager removeItemAtPath:[configPath stringByAppendingString:@".ui.plist"] error:nullptr];
 

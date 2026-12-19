@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Shitty team. MIT licensed.
 #include "ui_preferences.h"
 #include "composer.h"
+#include "brand.h"
 #include "configuration.h"
 #include "options.h"
 #include "terminal_colors.h"
@@ -83,6 +84,23 @@ namespace {
             || ([key isEqual:@"backgroundOpacity"] && n <= 100)
             || ([key isEqual:@"activePaneWidth"] && n <= 4);
     }
+}
+
+NSString* preferencesChannel(const Composer& composer) {
+    NSString* path = settingsPath(composer.opts->configPath);
+    if (!path) {
+        return nil;
+    }
+    NSString* absolute = [NSURL fileURLWithPath:path].standardizedURL.path;
+    return [NSString stringWithFormat:@"com.pg83.%@.preferences.%llu",
+        string(composer.brand->identifier()), (unsigned long long)StringView(absolute.UTF8String).hash64()];
+}
+
+void notifyPreferencesChanged(const Composer& composer) {
+    // Other processes reload their own file. No settings or paths are
+    // taken from the notification.
+    [NSDistributedNotificationCenter.defaultCenter postNotificationName:preferencesChannel(composer)
+        object:@(NSProcessInfo.processInfo.processIdentifier).stringValue userInfo:nil deliverImmediately:YES];
 }
 
 void loadNativePreferences(StringView path, ObjPool& pool, SymbolMap<StringView>& values) {
@@ -302,6 +320,7 @@ void loadNativePreferences(StringView path, ObjPool& pool, SymbolMap<StringView>
         feedback.stringValue = @"Saved, but reload failed. Check your TOML.";
         return;
     }
+    notifyPreferencesChanged(*composer);
     [self populate];
     feedback.stringValue = @"Saved. Command-line options take precedence.";
 }
@@ -353,6 +372,7 @@ void showNativePreferences(Composer& composer) {
         table.dataSource = controller;
         table.delegate = controller;
         table.target = controller;
+        table.action = @selector(chooseTheme:);
         table.doubleAction = @selector(chooseTheme:);
         [table setAccessibilityLabel:@"Themes"];
         scroll.documentView = table;

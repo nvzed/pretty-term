@@ -9,4 +9,9 @@ namespace stl {
 }
 
 void loadNativePreferences(stl::StringView path, stl::ObjPool& pool, stl::SymbolMap<stl::StringView>& values);
+#ifdef __OBJC__
+@class NSString;
+NSString* preferencesChannel(const Composer& composer);
+#endif
+void notifyPreferencesChanged(const Composer& composer);
 void showNativePreferences(Composer& composer);

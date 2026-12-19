@@ -194,6 +194,7 @@ namespace {
         Darts* resourceTrie = nullptr;
         SymbolMap<StringView> commandLine;
         SymbolMap<StringView> configFile;
+        SymbolMap<StringView> nativePreferences;
         Vector<StringView> configFonts;
         Vector<SymbolFontSpan> configSymbolFonts;
         Vector<StringView> configRemaps;
@@ -747,7 +748,7 @@ void OptionsParser::loadConfigFile() {
     configPath = pool.intern(StringView(path));
     loadConfigFrom(StringView(path), required, 0);
 #if defined(__APPLE__)
-    loadNativePreferences(configPath, pool, configFile);
+    loadNativePreferences(configPath, pool, nativePreferences);
 #endif
 }
 
@@ -828,6 +829,12 @@ bool OptionsParser::get(const char* name, StringView& out, OptionSource* src) {
 
     if (const StringView* parsed = commandLine.find(StringView(name))) {
         return withSource(OptionSource::CmdLine, *parsed);
+    }
+
+    // A theme chosen in Settings supersedes the individual colors in
+    // the sample TOML. Explicit CLI overrides still have highest priority.
+    if (const StringView* native = nativePreferences.find(StringView(name))) {
+        return withSource(OptionSource::Native, *native);
     }
 
     if (const StringView* configured = configFile.find(StringView(name))) {
@@ -991,6 +998,7 @@ OptionsParser::OptionsParser(ObjPool& owner, Brand& brand_, char** argv, int arg
     , brand(brand_)
     , commandLine(&owner)
     , configFile(&owner)
+    , nativePreferences(&owner)
     , load(load_)
     , desktopLaunch(desktopLaunch_)
 {
@@ -1273,6 +1281,11 @@ void OptionsParser::parse() {
             StringView appearanceName;
             const char* const appearanceFlag = darkAppearance ? "darkScheme" : "lightScheme";
             get(appearanceFlag, appearanceName, &appearanceSource);
+            // Turning automatic appearance on from the Settings panel is
+            // itself a native choice, so the pair it selects outranks TOML.
+            if (nativePreferences.find(StringView(u8"automaticTheme")) && appearanceSource < OptionSource::Native) {
+                appearanceSource = OptionSource::Native;
+            }
             if ((int)(appearanceSource) >= (int)(schemeSource)) {
                 schemeName = appearanceName;
                 schemeSource = appearanceSource;

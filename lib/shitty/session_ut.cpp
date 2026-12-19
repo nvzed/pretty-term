@@ -241,6 +241,33 @@ void ModelProbe::onListen(void*) {
 }
 
 STD_TEST_SUITE(SessionSet) {
+    STD_TEST(ThemeReloadRepaintsExistingSplitsAndBackgroundTabs) {
+        Harness harness;
+        Vterm* first = harness.sessions->activeTerminal();
+        harness.splitVertical();
+        Vterm* second = harness.sessions->activeTerminal();
+        harness.newTab();
+        Vterm* third = harness.sessions->activeTerminal();
+        Vterm* terminals[] = {first, second, third};
+        for (auto* terminal : terminals) {
+            STD_INSIST(terminal->output());
+            terminal->consume();
+        }
+        Options* next = harness.pool->make<Options>();
+        next->vt.bg = {12, 34, 56};
+        next->vt.fg = {123, 145, 167};
+        next->vt.palette[1] = {13, 24, 35};
+        harness.composer.setOptions(next);
+        publish(harness.composer.configChangedListeners);
+        for (auto* terminal : terminals) {
+            const TerminalUpdate* update = terminal->output();
+            STD_INSIST(update && update->rowCount > 0);
+            STD_INSIST(update->colors->defaultBackground == next->vt.bg);
+            STD_INSIST(update->colors->defaultForeground == next->vt.fg);
+            STD_INSIST(update->colors->palette[1] == next->vt.palette[1]);
+        }
+    }
+
     STD_TEST(TabModelCommitsBeforeItNotifies) {
         Harness harness;
         ModelProbe probe{harness.sessions};

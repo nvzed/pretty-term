@@ -21,14 +21,18 @@ environment names, help/version text, desktop entry, and icon.
 
 ## macOS appearance
 
-Open **Pretty → Settings** (Cmd-,) and click **Apply** to reload your changes.
+Open **Pretty → Settings** or **Shitty → Settings** (Cmd-,) and click **Apply** to reload your changes.
 To preview a theme, choose **Fixed theme**, **Light theme** or **Dark theme**
-and search the catalog. Double-click a row or click **Use Selected Theme**.
+and search the catalog. Click a row or click **Use Selected Theme**.
 You can set both light and dark choices before clicking **Apply**. Selecting
 a fixed theme disables automatic switching.
 
 Only edited settings are stored, in a separate property list next to the
-configuration file (for example `pt.toml.ui.plist`). These override TOML,
+configuration file. Pretty uses `~/.config/pretty/pretty.toml.ui.plist`
+and Shitty uses `~/.config/shitty/shitty.toml.ui.plist` by default.
+Each follows its own TOML path when using `XDG_CONFIG_HOME` or `-config`.
+Apply refreshes running instances with the same brand and configuration.
+Themes chosen here override individual foreground, background and ANSI colors in TOML,
 while command-line flags still take precedence. **Reset to Config** clears
 all native overrides. To use TOML alone, start with the example below.
 

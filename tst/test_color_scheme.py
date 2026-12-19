@@ -3,16 +3,42 @@
 # See the file LICENSE.MIT for the full license.
 
 import os
+import plistlib
 import signal
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from harness import Shitty, run_startup_failure
+from harness import PRETTY, TEST_PLATFORM, Shitty, run_startup_failure
 
 
 class ColorSchemeTest(unittest.TestCase):
+    @unittest.skipUnless(TEST_PLATFORM == "cocoa", "macOS preferences")
+    def test_native_theme_is_scoped_to_brand_and_updates_running_terminals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for brand in ("pretty", "shitty"):
+                path = Path(directory) / brand / (brand + ".toml")
+                path.parent.mkdir()
+                path.write_text('bg = "#112233"\nfg = "#abcdef"\ncolor1 = "#010203"\n')
+            env = {"XDG_CONFIG_HOME": directory}
+            with Shitty(pin_vga=False, extra_environment=env, binary=PRETTY) as pretty, \
+                 Shitty(pin_vga=False, extra_environment=env) as shitty:
+                for brand, terminal, other in (("pretty", pretty, shitty), ("shitty", shitty, pretty)):
+                    self.assertEqual(terminal.options()["bg"], 0x112233)
+                    settings = Path(directory) / brand / (brand + ".toml.ui.plist")
+                    settings.write_bytes(plistlib.dumps({"colorScheme": "3024 Night"}))
+                    os.kill(terminal.process.pid, signal.SIGUSR1)
+                    deadline = time.monotonic() + 3
+                    while time.monotonic() < deadline and terminal.options()["bg"] != 0x090300:
+                        time.sleep(0.01)
+                    self.assertEqual(terminal.options()["bg"], 0x090300)
+                    self.assertEqual(terminal.options()["fg"], 0xA5A2A2)
+                    terminal.write(b"\x1b]4;1;?\x1b\\")
+                    self.assertEqual(terminal.read_input(), b"\x1b]4;1;rgb:dbdb/2d2d/2020\x1b\\")
+                    os.kill(other.process.pid, signal.SIGUSR1)
+                    self.assertEqual(other.options()["bg"], 0x112233 if brand == "pretty" else 0x090300)
+
     def test_named_scheme_sets_defaults_and_ansi_palette(self):
         with Shitty(
             pin_vga=False, extra_arguments=("-colorScheme", "3024 Night")

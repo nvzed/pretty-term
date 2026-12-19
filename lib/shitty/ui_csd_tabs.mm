@@ -84,6 +84,17 @@ namespace {
 @end
 
 @implementation TerminalAppearanceObserver
+- (void)dealloc {
+    [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
+    [super dealloc];
+}
+- (void)preferencesChanged:(NSNotification*)notification {
+    if (composer && composer->config && self.window &&
+        [notification.name isEqual:preferencesChannel(*composer)] &&
+        ![notification.object isEqual:@(getpid()).stringValue]) {
+        composer->config->reload();
+    }
+}
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
     if (!composer || !self.window) {
@@ -251,6 +262,7 @@ namespace {
         // The projected model snapshot the view draws from; nil hides
         // the strip (a lone session keeps the clean native title).
         NSArray<NSString*>* labels = nil;
+        NSArray<NSColor*>* dots = nil;
         size_t active = 0;
         bool applyPending = false;
         CGFloat tabsLeft = 0;
@@ -336,6 +348,12 @@ CsdTabsUi::CsdTabsUi(Composer& composer_)
     if (NSWindow* window = nativeWindow()) {
         auto* observer = [[TerminalAppearanceObserver alloc] initWithFrame:NSZeroRect];
         observer->composer = &composer;
+        NSString* channel = preferencesChannel(composer);
+        if (channel) {
+            [NSDistributedNotificationCenter.defaultCenter addObserver:observer
+                selector:@selector(preferencesChanged:) name:channel object:nil
+                suspensionBehavior:NSNotificationSuspensionBehaviorCoalesce];
+        }
         [window.contentView addSubview:observer];
         [observer viewDidChangeEffectiveAppearance];
         [observer release];
@@ -387,17 +405,41 @@ namespace {
     constexpr int iconTag = 100;
     constexpr int colorTag = 200;
 
-    static NSArray<NSString*>* tabSymbols(bool icons) {
-        return icons ? @[@"", @"⌘", @"⚙️", @"📁", @"🌐", @"🧪", @"🚀", @"🔒", @"📝"]
-                     : @[@"", @"🔴", @"🟠", @"🟡", @"🟢", @"🔵", @"🟣", @"⚪", @"⚫"];
+    static NSArray<NSString*>* tabIcons() {
+        return @[@"", @"⌘", @"⚙️", @"📁", @"🌐", @"🧪", @"🚀", @"🔒", @"📝"];
+    }
+
+    static NSArray<NSColor*>* tabColors() {
+        return @[NSColor.clearColor, NSColor.systemRedColor, NSColor.systemOrangeColor,
+                 NSColor.systemYellowColor, NSColor.systemGreenColor, NSColor.systemBlueColor,
+                 NSColor.systemPurpleColor, NSColor.whiteColor, NSColor.blackColor];
+    }
+
+    // Keep the marker independent of title fonts, emoji metrics and truncation.
+    constexpr CGFloat dotSize = 7;
+    static void drawDot(NSColor* color, NSRect rect) {
+        NSBezierPath* circle = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(rect, 0.25, 0.25)];
+        [color setFill];
+        [circle fill];
+        [[NSColor.labelColor colorWithAlphaComponent:0.35] setStroke];
+        circle.lineWidth = 0.5;
+        [circle stroke];
+    }
+
+    static void drawTabTitle(NSString* title, NSColor* color, NSRect rect, NSDictionary* attributes) {
+        if (color != NSColor.clearColor && rect.size.width >= dotSize) {
+            drawDot(color, NSMakeRect(rect.origin.x, NSMidY(rect) - dotSize / 2, dotSize, dotSize));
+            rect.origin.x += dotSize + 5;
+            rect.size.width -= dotSize + 5;
+        }
+        if (rect.size.width > 0) {
+            [title drawWithRect:rect options:NSStringDrawingUsesLineFragmentOrigin attributes:attributes context:nil];
+        }
     }
 
     static NSString* decoratedTitle(NSString* title, TabDecoration decoration) {
-        if (decoration.icon && decoration.icon < tabSymbols(true).count) {
-            title = [NSString stringWithFormat:@"%@  %@", tabSymbols(true)[decoration.icon], title];
-        }
-        if (decoration.color && decoration.color < tabSymbols(false).count) {
-            title = [NSString stringWithFormat:@"%@  %@", tabSymbols(false)[decoration.color], title];
+        if (decoration.icon && decoration.icon < tabIcons().count) {
+            title = [NSString stringWithFormat:@"%@  %@", tabIcons()[decoration.icon], title];
         }
         return title;
     }
@@ -410,8 +452,11 @@ void CsdTabsUi::project() {
     }
     const size_t count = sessions->count();
     NSMutableArray<NSString*>* next = nil;
+    NSMutableArray<NSColor*>* colors = nil;
     if (count >= 2) {
         next = [NSMutableArray arrayWithCapacity:(NSUInteger)(count)];
+        colors = [NSMutableArray arrayWithCapacity:count];
+        NSArray* palette = tabColors();
         for (size_t at = 0; at < count; ++at) {
             // A tab whose shell never set a title shows the brand name,
             // like a fresh window does.
@@ -421,12 +466,16 @@ void CsdTabsUi::project() {
             }
             Buffer label(title);
             NSString* const text = [NSString stringWithUTF8String:label.cStr()];
-            [next addObject:decoratedTitle(text ?: @"", sessions->decoration(at))];
+            const TabDecoration decoration = sessions->decoration(at);
+            [next addObject:decoratedTitle(text ?: @"", decoration)];
+            [colors addObject:decoration.color < palette.count ? palette[decoration.color] : NSColor.clearColor];
         }
     }
     [next retain];
     [labels release];
     labels = next;
+    [dots release];
+    dots = [colors retain];
     active = sessions->activeIndex();
     if (applyPending) {
         return;
@@ -1056,12 +1105,20 @@ static void addDecorationMenus(NSMenu* menu, PaneMenuActionTarget* target) {
         NSMenuItem* item = [menu addItemWithTitle:title action:nil keyEquivalent:@""];
         NSMenu* choices = [[[NSMenu alloc] initWithTitle:title] autorelease];
         item.submenu = choices;
-        NSArray* symbols = tabSymbols(icons);
+        NSArray* symbols = icons ? (NSArray*)tabIcons() : (NSArray*)tabColors();
         NSArray* names = icons ? @[@"None", @"Command", @"Tools", @"Folder", @"Network", @"Tests", @"Deploy", @"Secure", @"Notes"]
                                : @[@"None", @"Red", @"Orange", @"Yellow", @"Green", @"Blue", @"Purple", @"White", @"Black"];
         for (NSUInteger i = 0; i < symbols.count; ++i) {
-            NSString* label = i ? [NSString stringWithFormat:@"%@  %@", symbols[i], names[i]] : names[i];
+            NSString* label = icons && i ? [NSString stringWithFormat:@"%@  %@", symbols[i], names[i]] : names[i];
             addMenuItem(choices, target, label, (icons ? iconTag : colorTag) + (int)i, YES, @"", 0);
+            if (!icons && i) {
+                NSColor* color = symbols[i];
+                choices.itemArray.lastObject.image = [NSImage imageWithSize:NSMakeSize(dotSize, dotSize)
+                    flipped:NO drawingHandler:^BOOL(NSRect rect) {
+                        drawDot(color, rect);
+                        return YES;
+                    }];
+            }
         }
     }
 }
@@ -1612,7 +1669,7 @@ namespace {
             continue;
         }
         const NSRect text = NSMakeRect(cell.origin.x + leading, cell.origin.y + (height - size.height) / 2, available, size.height);
-        [label drawWithRect:text options:NSStringDrawingUsesLineFragmentOrigin attributes:attributes context:nil];
+        drawTabTitle(label, owner->dots[at], text, attributes);
     }
     // The trailing new-tab cell: bare material, a plus, and a hairline
     // against the last tab unless the well already draws that edge.
@@ -1890,7 +1947,7 @@ static NSWindow* menuWindow() {
             [NSGraphicsContext saveGraphicsState];
             NSRectClip(cell);
             const NSRect text = NSMakeRect(textX, midY - size.height / 2, textWidth, size.height);
-            [label drawWithRect:text options:NSStringDrawingUsesLineFragmentOrigin attributes:labelAttributes context:nil];
+            drawTabTitle(label, owner->dots[at], text, labelAttributes);
             [NSGraphicsContext restoreGraphicsState];
             [labelAttributes release];
         }
