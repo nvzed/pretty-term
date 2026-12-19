@@ -521,8 +521,8 @@ void MetalRendererImpl::fillSeparators(const PaneFrame* frames, size_t count) {
     // a split costs a stroke of ink, not a character cell. Cells with
     // no pane neighbour at all are plain padding.
     const Color dividerBase = clearPalette8 == clearBackground ? clearForeground : clearPalette8;
-    const Color divider = blendDivider(dividerBase, clearBackground, 180);
-    const Color dividerActive = blendDivider(clearForeground, clearBackground, 170);
+    const Color divider = composer.opts->customPaneBorder ? composer.opts->paneBorderColor : blendDivider(dividerBase, clearBackground, 180);
+    const Color dividerActive = composer.opts->customActivePane ? composer.opts->activePaneColor : blendDivider(clearForeground, clearBackground, 170);
     const PaneFrame* focused = nullptr;
     for (size_t index = 0; index < count; ++index) {
         if (frames[index].focused) {

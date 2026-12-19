@@ -113,6 +113,11 @@ struct Options {
     bool titleFallbackProcess = false;
     // -tabPosition: which window edge carries the tab strip.
     TabPosition tabPosition = TabPosition::Top;
+    Color paneBorderColor{};
+    Color activePaneColor{};
+    bool customPaneBorder = false;
+    bool customActivePane = false;
+    u8 activePaneWidth = 0;
     u8 backgroundOpacity = 100;
     bool backgroundBlur = false;
     bool automaticTheme = false;

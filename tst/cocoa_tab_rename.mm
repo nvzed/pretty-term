@@ -35,12 +35,18 @@ namespace {
             return nullptr;
         }
 
+        size_t panes = 0;
+        size_t focus = 0;
         size_t visiblePaneCount() const override {
-            return 0;
+            return panes;
         }
 
-        bool visiblePane(size_t, VisiblePane&) const override {
-            return false;
+        bool visiblePane(size_t index, VisiblePane& pane) const override {
+            pane.cellX = index * 11;
+            pane.columns = 10;
+            pane.rows = 5;
+            pane.focused = index == focus;
+            return index < panes;
         }
 
         size_t count() const override {
@@ -237,6 +243,22 @@ int main() {
         options->backgroundOpacity = 100;
         publishTabs(composer);
         assert(window.backgroundColor.alphaComponent == 1);
+
+        sessions.panes = 2;
+        options->activePaneWidth = 2;
+        composer.geometry.cellPixelWidth = 8;
+        composer.geometry.cellPixelHeight = 16;
+        publishTabs(composer);
+        NSView* outline = content.subviews.lastObject;
+        assert([outline isKindOfClass:NSClassFromString(@"PaneOutline")]);
+        assert([outline hitTest:NSZeroPoint] == nil);
+        CGFloat x = outline.frame.origin.x;
+        sessions.focus = 1;
+        publishTabs(composer);
+        assert(outline.frame.origin.x > x);
+        sessions.panes = 1;
+        publishTabs(composer);
+        assert(content.subviews.count == 1);
 
         [capturedMenu release];
         NSApp.mainMenu = nil;

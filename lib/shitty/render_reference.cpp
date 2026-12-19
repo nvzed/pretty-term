@@ -634,8 +634,8 @@ bool ReferenceRendererImpl::renderAll(const PaneFrame* frames, size_t count) {
     // beside the focused pane.
     if (count > 1 && focused.colors != nullptr) {
         const Color dividerBase = focused.colors->palette[8] == focused.colors->defaultBackground ? focused.colors->defaultForeground : focused.colors->palette[8];
-        const Color divider = blend(dividerBase, focused.colors->defaultBackground, 180);
-        const Color dividerActive = blend(focused.colors->defaultForeground, focused.colors->defaultBackground, 170);
+        const Color divider = composer_.opts->customPaneBorder ? composer_.opts->paneBorderColor : blend(dividerBase, focused.colors->defaultBackground, 180);
+        const Color dividerActive = composer_.opts->customActivePane ? composer_.opts->activePaneColor : blend(focused.colors->defaultForeground, focused.colors->defaultBackground, 170);
         const PaneFrame& focusedFrame = frames[focusedIndex_];
         const auto anyCoveredAt = [&](int column, int row) {
             return column >= 0 && row >= 0 && column < (int)(composer_.geometry.columns) && row < (int)(composer_.geometry.rows) && paneCoversAny(frames, count, column, row);

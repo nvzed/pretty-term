@@ -83,6 +83,9 @@ namespace {
         {"boldColors", OptionKind::NoArg, "true", "false", "Brighten bold text's palette colors"},
         {"border", OptionKind::SepArg, nullptr, defaultBorder, "Border width in pixels"},
         {"config", OptionKind::SepArg, nullptr, nullptr, "Path to the TOML config file", true},
+        {"paneBorderColor", OptionKind::SepArg, nullptr, nullptr, "Override idle pane divider RGB"},
+        {"activePaneColor", OptionKind::SepArg, nullptr, nullptr, "Override focused pane divider and outline RGB"},
+        {"activePaneWidth", OptionKind::SepArg, nullptr, "0", "Focused pane outline in macOS points (0-4)"},
         {"backgroundOpacity", OptionKind::SepArg, nullptr, "100", "macOS background opacity (0-100)"},
         {"backgroundBlur", OptionKind::NoArg, "true", "false", "Use native macOS material behind translucent cells"},
         {"automaticTheme", OptionKind::NoArg, "true", "false", "Follow macOS appearance"},
@@ -1223,6 +1226,16 @@ void OptionsParser::parse() {
         StringView schemeName;
         get("colorScheme", schemeName, &schemeSource);
         colorScheme = schemeName;
+        StringView paneColor;
+        customPaneBorder = get("paneBorderColor", paneColor);
+        if (customPaneBorder) {
+            convColor("paneBorderColor", paneColor, paneBorderColor);
+        }
+        customActivePane = get("activePaneColor", paneColor);
+        if (customActivePane) {
+            convColor("activePaneColor", paneColor, activePaneColor);
+        }
+        activePaneWidth = (u8)getInteger("activePaneWidth", 0, 4);
         backgroundOpacity = (u8)getInteger("backgroundOpacity", 0, 100);
         backgroundBlur = getBool("backgroundBlur");
         automaticTheme = getBool("automaticTheme");

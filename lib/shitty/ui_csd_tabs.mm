@@ -99,6 +99,27 @@ namespace {
 }
 @end
 
+@interface PaneOutline: NSView {
+  @public
+    Color color;
+    CGFloat width;
+}
+@end
+
+@implementation PaneOutline
+- (NSView*)hitTest:(NSPoint)point {
+    (void)point;
+    return nil;
+}
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    [[NSColor colorWithSRGBRed:color.red / 255.0 green:color.green / 255.0 blue:color.blue / 255.0 alpha:1] setStroke];
+    NSBezierPath* path = [NSBezierPath bezierPathWithRect:NSInsetRect(self.bounds, width / 2, width / 2)];
+    path.lineWidth = width;
+    [path stroke];
+}
+@end
+
 @interface CsdTabBarView: NSView {
 @public
     CsdTabsUi* owner;
@@ -172,6 +193,9 @@ namespace {
 
         void project();
         void apply();
+        void updateOutline(NSView* content);
+        PaneOutline* outline = nil;
+        CallSessionsChanged layoutChanged{this};
         void applyTitlebar(NSWindow* window);
         void applyStrip(NSWindow* window);
         void removeTitlebar();
@@ -300,6 +324,7 @@ void CallConfigChanged::onListen(void*) {
 CsdTabsUi::CsdTabsUi(Composer& composer_)
     : composer(composer_)
 {
+    composer.layoutChangedListeners.pushBack(&layoutChanged);
     composer.sessionsChangedListeners.pushBack(&sessionsChanged);
     // A reload may change the terminal colors or the seam's lip.
     composer.configChangedListeners.pushBack(&configChanged);
@@ -379,6 +404,39 @@ void CsdTabsUi::project() {
     });
 }
 
+void CsdTabsUi::updateOutline(NSView* content) {
+    const Options& opts = *composer.opts;
+    const size_t count = composer.sessions->visiblePaneCount();
+    if (opts.activePaneWidth && count > 1) {
+        for (size_t i = 0; i < count; ++i) {
+            VisiblePane pane;
+            if (!composer.sessions->visiblePane(i, pane) || !pane.focused) {
+                continue;
+            }
+            const CGFloat scale = composer.contentScale;
+            const CGFloat w = composer.geometry.cellPixelWidth;
+            const CGFloat h = composer.geometry.cellPixelHeight;
+            NSRect rect = NSMakeRect((composer.layout.originX + pane.cellX * w) / scale,
+                                     (composer.layout.originY + pane.cellY * h) / scale,
+                                     pane.columns * w / scale, pane.rows * h / scale);
+            if (!content.isFlipped) {
+                rect.origin.y = NSMaxY(content.bounds) - NSMaxY(rect);
+            }
+            if (!outline) {
+                outline = [[[PaneOutline alloc] initWithFrame:rect] autorelease];
+                [content addSubview:outline];
+            }
+            outline.frame = rect;
+            outline->width = opts.activePaneWidth;
+            outline->color = opts.customActivePane ? opts.activePaneColor : opts.vt.fg;
+            outline.needsDisplay = YES;
+            return;
+        }
+    }
+    [outline removeFromSuperview];
+    outline = nil;
+}
+
 void CsdTabsUi::apply() {
     applyPending = false;
     NSWindow* const window = nativeWindow();
@@ -399,6 +457,7 @@ void CsdTabsUi::apply() {
         [observer release];
     }
     applyWindowAppearance(window);
+    updateOutline(window.contentView);
     if (composer.opts->tabPosition != TabPosition::Top) {
         // The title bar keeps the strip only at the top; the other edges
         // carry their own view inside the content.
