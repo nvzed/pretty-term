@@ -120,6 +120,25 @@ equalized setup from inside every terminal before measuring anything.
 - Multiple independent PTY tabs in one window, with keyboard and direct-index
   navigation, per-tab titles, background-session isolation, and a clickable
   title-bar tab strip on macOS.
+- tmux-style pane splits inside a tab: Cmd-D (Ctrl-Shift-D on Linux) divides
+  the focused pane side by side, Cmd-Shift-D (Ctrl-Alt-Shift-D) stacks it,
+  each pane running its own shell at its own size. Super+Alt+arrows move
+  focus between panes, Super+Alt+Tab cycles them, and closing a pane hands
+  its rectangle to its sibling. On macOS a right-click on a pane (when its
+  application has not taken the mouse) or on a tab in the title bar opens
+  the same actions as a menu.
+- Tabs can be renamed from the UI: double-click a tab (or use Rename Tab
+  in its right-click menu or the Tab app menu) and type; clearing the
+  name hands the label back to the shell's title. The Tab menu in the
+  menu bar carries New Tab, both splits, rename and close actions, plus
+  Settings (Cmd-,), which creates the brand's config file under
+  $XDG_CONFIG_HOME or $HOME/.config if needed and opens it in the OS's
+  default editor; edits apply on the next config reload (SIGUSR1).
+- The tab strip can move off the title bar: `-tabPosition` (or
+  `tabPosition = "left"` in TOML) takes `top` (the native title bar),
+  `bottom`, `left` or `right`. The in-window edges reserve their own
+  thickness from the terminal grid, and like the title-bar strip they
+  appear once a second tab opens.
 - OSC 7 working-directory and OSC 133 semantic shell integration, OSC 9 and
   OSC 99 attention notifications, OSC 9;4 progress states, light/dark scheme
   reports, and in-band cell/pixel resize reports.

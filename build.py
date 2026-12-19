@@ -3867,6 +3867,24 @@ vterm_boundary = command(
 )
 
 add_test(production_surface, pretty_binary_branding, vterm_boundary, instrumented=False)
+if darwin:
+    cocoa_tab_rename = program(
+        name="cocoa_tab_rename",
+        output="$(B)/cocoa_tab_rename",
+        srcs=["$(S)/tst/cocoa_tab_rename.mm"],
+        deps=[libshitty],
+    )
+    add_test(command(
+        name="cocoa_tab_rename_test",
+        outputs=["$(B)/tst/cocoa-tab-rename.stamp"],
+        deps=[cocoa_tab_rename],
+        cmd=[
+            [cocoa_tab_rename.output],
+            touch_stamp("$(B)/tst/cocoa-tab-rename.stamp"),
+        ],
+        descr="CO",
+        color="cyan",
+    ))
 if linux:
     add_test(wayland_frame_stall, wayland_title_fallback, instrumented=False)
 

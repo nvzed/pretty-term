@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "options.h"
 #include "terminal_layout.h"
 
 #include <lib/vterm/vt_config.h>
@@ -55,6 +56,18 @@ struct FontRequest;
 
 enum class FontKind : u8;
 
+// A right-click in a pane that the session set offers to the chrome
+// before the terminal sees it. Coordinates are window framebuffer pixels;
+// paneIndex is the clicked pane of the active tab. A listener that
+// presents a menu sets handled so the press (and its release) never
+// reach the terminal.
+struct ContextMenuRequest {
+    int pixelX = 0;
+    int pixelY = 0;
+    int paneIndex = -1;
+    bool handled = false;
+};
+
 // Application wiring. Components retain Composer itself and read dependencies
 // here when needed; they do not cache aliases of these canonical fields.
 // Event producers commit state here before notifying listeners.
@@ -64,6 +77,11 @@ struct Composer {
 
     void setContentScale(float scale);
     void resizeWindow(u32 width, u32 height);
+    // Reserve (thicknessPoints > 0) or release (0) the in-window tab
+    // strip on one edge. The reservation is in points; resizeWindow
+    // converts it to framebuffer pixels at the live content scale, so a
+    // display change needs no further say-so from the chrome.
+    void setTabStrip(TabPosition position, u16 thicknessPoints);
     // Builds the VtHost adapter over the platform window and installs it
     // with the scheduler; call once the window exists.
     void installVtHost();
@@ -83,6 +101,8 @@ struct Composer {
     // cell-extra slot, and the fiber machinery every terminal shares.
     VtGeometry geometry;
     TerminalLayout layout;
+    TabPosition tabStripPosition = TabPosition::Top;
+    u16 tabStripThickness = 0;
     VtConfigSlot vtConfig;
     VtCellExtras extras;
     stl::SmallObjAllocator* smallObjects = nullptr;
@@ -181,4 +201,19 @@ struct Composer {
     stl::IntrusiveList lineEndListeners;
     stl::IntrusiveList killLineListeners;
     stl::IntrusiveList eraseWordListeners;
+    // Pane actions of the active tab, claimed once for the window like the
+    // tab actions above.
+    stl::IntrusiveList splitVerticalListeners;
+    stl::IntrusiveList splitHorizontalListeners;
+    stl::IntrusiveList closePaneListeners;
+    stl::IntrusiveList focusPaneLeftListeners;
+    stl::IntrusiveList focusPaneRightListeners;
+    stl::IntrusiveList focusPaneUpListeners;
+    stl::IntrusiveList focusPaneDownListeners;
+    stl::IntrusiveList focusPaneNextListeners;
+    stl::IntrusiveList focusPanePreviousListeners;
+    // Pane context-menu offers, claimed by the platform chrome (macOS
+    // today); empty on platforms without one, where a right-click keeps
+    // its terminal meaning.
+    stl::IntrusiveList contextMenuListeners;
 };

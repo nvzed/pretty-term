@@ -6,7 +6,9 @@
 
 #include "render.h"
 
+#include "composer.h"
 #include "render_reference.h"
+
 #include <lib/vterm/terminal_types.h>
 
 #include <plt/window.h>
@@ -18,6 +20,17 @@
 #else
     #error No renderer backend selected
 #endif
+
+bool Renderer::update(const TerminalUpdate& update) {
+    // No Composer is reachable from the bare Renderer interface beyond
+    // the one create() was handed; the frame pump goes through
+    // updatePanes() directly, and this wrapper exists for callers that
+    // still present a single full-window update. It cannot know the
+    // window geometry, so backends that keep an update() override for
+    // their own retained state must override this too.
+    (void)(update);
+    return false;
+}
 
 bool Renderer::captureOutput(stl::Buffer& rgb, u32& width, u32& height) {
     (void)(rgb);
