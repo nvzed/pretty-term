@@ -278,9 +278,44 @@ int main() {
         auto* siblings = content.superview.subviews;
         NSUInteger index = [siblings indexOfObject:content];
         assert(index > 0 && [siblings[index - 1] isKindOfClass:NSVisualEffectView.class]);
+        auto titleBacking = [&]() -> NSView* {
+            NSView* view = [window standardWindowButton:NSWindowZoomButton].superview;
+            for (; view && view != content.superview; view = view.superview) {
+                for (NSView* child in view.subviews) {
+                    if ([child isKindOfClass:NSClassFromString(@"TerminalTitleBackground")]) {
+                        return child;
+                    }
+                }
+            }
+            return nil;
+        };
+        assert(titleBacking().isOpaque);
+        sessions.tabCount = 2;
+        TabPosition edges[] = {TabPosition::Top, TabPosition::Bottom, TabPosition::Right,
+                               TabPosition::Left, TabPosition::Top, TabPosition::Bottom};
+        for (auto edge : edges) {
+            options->tabPosition = edge;
+            publishTabs(composer);
+            NSView* backing = titleBacking();
+            assert(backing && backing.isOpaque && !backing.hidden);
+            assert(NSEqualRects(backing.frame, backing.superview.bounds));
+            assert(NSWidth(backing.frame) >= NSWidth(content.bounds));
+            assert([backing hitTest:NSZeroPoint] == nil && backing.mouseDownCanMoveWindow);
+            NSBitmapImageRep* pixels = [backing bitmapImageRepForCachingDisplayInRect:backing.bounds];
+            [backing cacheDisplayInRect:backing.bounds toBitmapImageRep:pixels];
+            assert(pixels.pixelsWide > 0 && pixels.pixelsHigh > 0);
+            assert([pixels colorAtX:pixels.pixelsWide / 2 y:pixels.pixelsHigh / 2].alphaComponent == 1);
+            assert(window.backgroundColor.alphaComponent == 0);
+            assert((window.titleVisibility == NSWindowTitleVisible) == (edge != TabPosition::Top));
+        }
+        sessions.tabCount = 1;
+        options->backgroundBlur = false;
+        publishTabs(composer);
+        assert(titleBacking().isOpaque);
         options->backgroundOpacity = 100;
         publishTabs(composer);
         assert(window.backgroundColor.alphaComponent == 1);
+        assert(titleBacking() == nil);
 
         sessions.panes = 2;
         options->activePaneWidth = 2;

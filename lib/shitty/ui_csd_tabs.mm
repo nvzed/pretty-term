@@ -138,6 +138,14 @@ namespace {
 }
 @end
 
+// The window backing is clear for Metal transparency. Supply solid
+// pixels behind the native title and buttons without taking drag events.
+@interface TerminalTitleBackground: NSView {
+  @public
+    Color fill;
+}
+@end
+
 // The gap between the traffic lights and the first tab: paints its
 // share of the seam over the native material. It is a view of
 // its own because AppKit decides where the title bar drags the window
@@ -778,7 +786,7 @@ int CsdTabsUi::stripHit(NSPoint point, NSRect bounds, NSUInteger count) const {
     return -2;
 }
 
-void CsdTabsUi::applyTitlebar(NSWindow* window) {
+static NSView* titlebarContainer(NSWindow* window) {
     NSButton* const zoom = [window standardWindowButton:NSWindowZoomButton];
     NSView* titlebar = zoom != nil ? zoom.superview : nil;
     // The strip wants a view spanning the whole title bar. The zoom
@@ -790,7 +798,13 @@ void CsdTabsUi::applyTitlebar(NSWindow* window) {
     while (titlebar != nil && titlebar.superview != frameView && titlebar.bounds.size.width < window.contentView.bounds.size.width) {
         titlebar = titlebar.superview;
     }
-    if (titlebar == nil || titlebar == frameView) {
+    return titlebar == frameView ? nil : titlebar;
+}
+
+void CsdTabsUi::applyTitlebar(NSWindow* window) {
+    NSButton* const zoom = [window standardWindowButton:NSWindowZoomButton];
+    NSView* const titlebar = titlebarContainer(window);
+    if (titlebar == nil) {
         if (composer.opts->vt.verbose) {
             fprintf(stderr, "%s: tabs: no titlebar container to draw into\n", composer.brand->identifierCString());
         }
@@ -1264,15 +1278,6 @@ void CsdTabsUi::installAppMenu() {
 }
 
 void CsdTabsUi::applyWindowAppearance(NSWindow* window) {
-    // The window itself is transparent by design (the platform clears
-    // the background so the content supplies every pixel). Fill the
-    // window background with the theme background so the title bar is
-    // solid in every strip position; it is the same color the
-    // terminal and (on top) the strip already paint, so no edge shows.
-    // (Pinning window.appearance to the theme was tried for title
-    // contrast and reverted: on this transparent, layer-backed window
-    // an explicit appearance kills the title-bar material outright,
-    // leaving the wallpaper showing through in every position.)
     const Color bg = composer.opts->vt.bg;
     // With translucent Metal output, leave the window backing clear.
     const bool transparent = composer.opts->backgroundOpacity < 100;
@@ -1290,6 +1295,29 @@ void CsdTabsUi::applyWindowAppearance(NSWindow* window) {
     } else if (blurView) {
         [blurView removeFromSuperview];
         blurView = nil;
+    }
+    // AppKit can rebuild the title bar when tab positions or window
+    // styles change. Look in the current container even on a color cache hit.
+    NSView* titlebar = titlebarContainer(window);
+    TerminalTitleBackground* backing = nil;
+    for (NSView* child in titlebar.subviews) {
+        if ([child isKindOfClass:TerminalTitleBackground.class]) {
+            backing = (TerminalTitleBackground*)child;
+            break;
+        }
+    }
+    if (transparent && titlebar) {
+        if (!backing) {
+            backing = [[[TerminalTitleBackground alloc] initWithFrame:titlebar.bounds] autorelease];
+            backing.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            [titlebar addSubview:backing positioned:NSWindowBelow relativeTo:nil];
+        }
+        if (!(backing->fill == bg)) {
+            backing->fill = bg;
+            backing.needsDisplay = YES;
+        }
+    } else {
+        [backing removeFromSuperview];
     }
     if (windowBackgroundCached && lastWindowBackground == bg && translucent == transparent) {
         return;
@@ -1844,6 +1872,23 @@ static NSWindow* menuWindow() {
     owner->endRename(true);
 }
 
+@end
+
+@implementation TerminalTitleBackground
+- (BOOL)mouseDownCanMoveWindow {
+    return YES;
+}
+- (BOOL)isOpaque {
+    return YES;
+}
+- (NSView*)hitTest:(NSPoint)point {
+    (void)point;
+    return nil;
+}
+- (void)drawRect:(NSRect)dirty {
+    [csdColor(fill, 1.0) setFill];
+    NSRectFill(dirty);
+}
 @end
 
 @implementation CsdSeamView
