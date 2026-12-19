@@ -67,16 +67,16 @@ struct SessionSet {
     // False when the closed session was the last one: the caller owns
     // the decision to close the window.
     virtual bool close(size_t index) = 0;
-    // Split the focused pane of the active tab, tmux-style. A vertical
-    // split divides side by side, a horizontal one stacks. The new pane
-    // runs the same launch command and takes focus. False when the pane
-    // is too small to divide.
     // Prepare a pane context menu for a right-click at window pixels:
     // focus the pane under the point (or keep the focused pane for a
     // press on a separator) and report whether that pane offers a
     // menu - its application has not taken the mouse. visibleIndex
     // receives the pane's visible index (see visiblePane()).
     virtual bool prepareContextMenu(int pixelX, int pixelY, int& visibleIndex) = 0;
+    // Split the focused pane of the active tab, tmux-style. A vertical
+    // split divides side by side, a horizontal one stacks. The new pane
+    // runs the same launch command and takes focus. False when the pane
+    // is too small to divide.
     virtual bool splitVertical() = 0;
     virtual bool splitHorizontal() = 0;
     // Close the focused pane; with one pane left it closes the tab and
@@ -87,10 +87,6 @@ struct SessionSet {
     virtual bool focusNextPane() = 0;
     virtual bool focusPreviousPane() = 0;
     virtual bool focusPane(PaneDirection direction) = 0;
-    // Bumped on every structural change - split, pane or tab death, tab
-    // switch - so a renderer can tell its retained cells describe a
-    // different arrangement and demand full exposes.
-    virtual u64 structureGeneration() const = 0;
     // The number of live sessions, readable from a signal handler.
     static volatile sig_atomic_t liveSessions;
 

@@ -521,8 +521,8 @@ STD_TEST_SUITE(ReferenceRenderer) {
         rightUpdate.colors = &colors;
 
         PaneFrame frames[2] = {
-            {.update = &leftUpdate, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = false, .generation = 1},
-            {.update = &rightUpdate, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = true, .generation = 1},
+            {.update = &leftUpdate, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = false},
+            {.update = &rightUpdate, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = true},
         };
         STD_INSIST(fixture.renderer->updatePanes(frames, 2));
         ReferenceImage image = fixture.renderer->image();
@@ -532,8 +532,8 @@ STD_TEST_SUITE(ReferenceRenderer) {
         // brightened beside the focused (right) pane.
         STD_INSIST(pixel(image, 2, 0) == (Color{170, 170, 170}));
 
-        // A structural change (generation bump) whose left pane kept
-        // its rectangle: its terminal emits nothing new, so the frame
+        // A structural change whose left pane kept its rectangle: its
+        // terminal emits nothing new, so the frame
         // must present from retention, with only the right pane's
         // damaged row repainting. Demanding full rows from the left
         // pane here froze the app on close-pane: every frame rejected,
@@ -547,8 +547,8 @@ STD_TEST_SUITE(ReferenceRenderer) {
         rightPartialUpdate.rowCount = 1;
         rightPartialUpdate.colors = &colors;
         PaneFrame next[2] = {
-            {.update = nullptr, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = true, .generation = 2},
-            {.update = &rightPartialUpdate, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false, .generation = 2},
+            {.update = nullptr, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = true},
+            {.update = &rightPartialUpdate, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false},
         };
         STD_INSIST(fixture.renderer->updatePanes(next, 2));
         image = fixture.renderer->image();
@@ -597,8 +597,8 @@ STD_TEST_SUITE(ReferenceRenderer) {
         rightUpdate.colors = &colors;
 
         PaneFrame frames[2] = {
-            {.update = &leftUpdate, .paneId = 11, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = true, .generation = 1},
-            {.update = &rightUpdate, .paneId = 22, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false, .generation = 1},
+            {.update = &leftUpdate, .paneId = 11, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = true},
+            {.update = &rightUpdate, .paneId = 22, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false},
         };
         STD_INSIST(fixture.renderer->updatePanes(frames, 2));
         ReferenceImage image = fixture.renderer->image();
@@ -618,8 +618,8 @@ STD_TEST_SUITE(ReferenceRenderer) {
         newLeftUpdate.rowCount = 1;
         newLeftUpdate.colors = &colors;
         PaneFrame next[2] = {
-            {.update = &newLeftUpdate, .paneId = 33, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = true, .generation = 2},
-            {.update = nullptr, .paneId = 22, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false, .generation = 2},
+            {.update = &newLeftUpdate, .paneId = 33, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = true},
+            {.update = nullptr, .paneId = 22, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false},
         };
         STD_INSIST(fixture.renderer->updatePanes(next, 2));
         image = fixture.renderer->image();
@@ -631,8 +631,8 @@ STD_TEST_SUITE(ReferenceRenderer) {
         // at all: the slot blanks outright instead of presenting the
         // previous pane's green row.
         PaneFrame idle[2] = {
-            {.update = nullptr, .paneId = 44, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = true, .generation = 3},
-            {.update = nullptr, .paneId = 22, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false, .generation = 3},
+            {.update = nullptr, .paneId = 44, .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = true},
+            {.update = nullptr, .paneId = 22, .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false},
         };
         STD_INSIST(fixture.renderer->updatePanes(idle, 2));
         image = fixture.renderer->image();
@@ -670,10 +670,10 @@ STD_TEST_SUITE(ReferenceRenderer) {
             updates[at].colors = &colors;
         }
         PaneFrame frames[4] = {
-            {.update = &updates[0], .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = false, .generation = 1},
-            {.update = &updates[1], .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false, .generation = 1},
-            {.update = &updates[2], .columns = 2, .rows = 2, .cellX = 0, .cellY = 3, .focused = false, .generation = 1},
-            {.update = &updates[3], .columns = 2, .rows = 2, .cellX = 3, .cellY = 3, .focused = true, .generation = 1},
+            {.update = &updates[0], .columns = 2, .rows = 2, .cellX = 0, .cellY = 0, .focused = false},
+            {.update = &updates[1], .columns = 2, .rows = 2, .cellX = 3, .cellY = 0, .focused = false},
+            {.update = &updates[2], .columns = 2, .rows = 2, .cellX = 0, .cellY = 3, .focused = false},
+            {.update = &updates[3], .columns = 2, .rows = 2, .cellX = 3, .cellY = 3, .focused = true},
         };
         STD_INSIST(fixture.renderer->updatePanes(frames, 4));
         ReferenceImage image = fixture.renderer->image();

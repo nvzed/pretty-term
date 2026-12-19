@@ -26,9 +26,7 @@ namespace plt {
 
 // One visible pane of one frame. update is null when the pane has no new
 // damage: its retained cells redraw as they stand. columns/rows and the
-// cell origin describe the pane's rectangle inside the window grid; the
-// window pixel size travels along because panes tile the whole window and
-// the padding outside the text area follows the focused pane's colours.
+// cell origin describe the pane's rectangle inside the window grid.
 struct PaneFrame {
     const TerminalUpdate* update = nullptr;
     // The terminal behind this pane, and its session id (see
@@ -44,10 +42,7 @@ struct PaneFrame {
     u16 rows = 0;
     u16 cellX = 0;
     u16 cellY = 0;
-    u32 windowPixelWidth = 0;
-    u32 windowPixelHeight = 0;
     bool focused = false;
-    u64 generation = 0;
 };
 
 struct Renderer {

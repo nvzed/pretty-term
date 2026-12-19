@@ -12,6 +12,7 @@
 #include "composer.h"
 #include "font_pack.h"
 #include "span_shaper.h"
+#include "pane_dividers.h"
 #include "render_damage.h"
 
 #include <lib/vterm/utf8.h>
@@ -174,9 +175,14 @@ namespace {
             u32 hoveredLinkEnd;
             u32 updateCount;
             u32 cursorKeepSelectionFg;
+            // The focused pane's column range in window cells, left in the
+            // low half and right (exclusive) in the high half: a linear
+            // selection run must stop at the divider, not run across the
+            // sibling pane.
+            u32 paneColumns;
         };
 
-        static_assert(sizeof(PushConstants) == 120, "Vulkan push constant layout mismatch");
+        static_assert(sizeof(PushConstants) == 124, "Vulkan push constant layout mismatch");
 
         // The strip arenas mirrored on the device; append-only between
         // collections, so only the tail uploads each frame.
@@ -224,6 +230,9 @@ namespace {
         struct PresentationState {
             TerminalCursor cursor;
             Rect selection;
+            // The focused pane's column range in window cells, captured
+            // with the selection so the shader can bound the run.
+            u32 paneColumns = 0;
             Color selectionForeground;
             Color selectionBackground;
             u32 selectionColorMask = 0;
@@ -1639,88 +1648,24 @@ void RendererImpl::fillSeparators(const PaneFrame* frames, size_t count) {
             break;
         }
     }
-    const auto coveredByFocused = [&](i32 column, i32 row) {
-        return focused != nullptr && column >= (i32)(focused->cellX) && column < (i32)(focused->cellX) + (i32)(focused->columns) && row >= (i32)(focused->cellY) && row < (i32)(focused->cellY) + (i32)(focused->rows);
-    };
-    const auto coveredAt = [&](i32 column, i32 row) {
-        if (column < 0 || row < 0 || column >= (i32)(cellColumns) || row >= (i32)(cellRows)) {
-            return false;
-        }
-        for (size_t index = 0; index < count; ++index) {
-            const PaneFrame& frame = frames[index];
-            if (column >= (i32)(frame.cellX) && column < (i32)(frame.cellX) + (i32)(frame.columns) && row >= (i32)(frame.cellY) && row < (i32)(frame.cellY) + (i32)(frame.rows)) {
-                return true;
-            }
-        }
-        return false;
-    };
-    // Separator columns and rows come from pane edges, not from
-    // neighbouring cells: at a junction every orthogonal neighbour is
-    // itself a separator cell, so a neighbour test paints the crossing
-    // as plain padding, leaving a one-cell gap in both lines (and a
-    // stray cross in the cells beside it). A column is a vertical
-    // separator when panes with overlapping rows end and start across
-    // it; a row likewise for horizontal.
-    const auto separatorColumn = [&](i32 column) {
-        for (size_t left = 0; left < count; ++left) {
-            const PaneFrame& a = frames[left];
-            if ((i32)(a.cellX) + (i32)(a.columns) != column) {
-                continue;
-            }
-            for (size_t right = 0; right < count; ++right) {
-                const PaneFrame& b = frames[right];
-                if ((i32)(b.cellX) != column + 1) {
-                    continue;
-                }
-                const i32 top = (i32)(a.cellY) > (i32)(b.cellY) ? (i32)(a.cellY) : (i32)(b.cellY);
-                const i32 bottomA = (i32)(a.cellY) + (i32)(a.rows);
-                const i32 bottomB = (i32)(b.cellY) + (i32)(b.rows);
-                if (top < (bottomA < bottomB ? bottomA : bottomB)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
-    const auto separatorRow = [&](i32 row) {
-        for (size_t above = 0; above < count; ++above) {
-            const PaneFrame& a = frames[above];
-            if ((i32)(a.cellY) + (i32)(a.rows) != row) {
-                continue;
-            }
-            for (size_t below = 0; below < count; ++below) {
-                const PaneFrame& b = frames[below];
-                if ((i32)(b.cellY) != row + 1) {
-                    continue;
-                }
-                const i32 left = (i32)(a.cellX) > (i32)(b.cellX) ? (i32)(a.cellX) : (i32)(b.cellX);
-                const i32 rightA = (i32)(a.cellX) + (i32)(a.columns);
-                const i32 rightB = (i32)(b.cellX) + (i32)(b.columns);
-                if (left < (rightA < rightB ? rightA : rightB)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+    const auto coveredAt = [&](int column, int row) {
+        return column >= 0 && row >= 0 && column < (int)(cellColumns) && row < (int)(cellRows) && paneCoversAny(frames, count, column, row);
     };
     GpuCell padding;
     padding.background = packColor(clearBackground);
     padding.foreground = padding.background;
     for (u32 row = 0; row < cellRows; ++row) {
         for (u32 column = 0; column < cellColumns; ++column) {
-            if (coveredAt((i32)(column), (i32)(row))) {
+            if (coveredAt((int)(column), (int)(row))) {
                 continue;
             }
-            const bool vertical = separatorColumn((i32)(column));
-            const bool horizontal = separatorRow((i32)(row));
+            const bool vertical = paneSeparatorColumn(frames, count, (int)(column));
+            const bool horizontal = paneSeparatorRow(frames, count, (int)(row));
             if (!vertical && !horizontal) {
                 cells.mut(row * cellColumns + column) = padding;
                 continue;
             }
-            // Straight runs touch the focused pane orthogonally, a
-            // junction cell only diagonally (its orthogonal neighbours
-            // are separator cells), so all eight neighbours count.
-            const bool touchesFocused = coveredByFocused((i32)(column)-1, (i32)(row)-1) || coveredByFocused((i32)(column), (i32)(row)-1) || coveredByFocused((i32)(column) + 1, (i32)(row)-1) || coveredByFocused((i32)(column)-1, (i32)(row)) || coveredByFocused((i32)(column) + 1, (i32)(row)) || coveredByFocused((i32)(column)-1, (i32)(row) + 1) || coveredByFocused((i32)(column), (i32)(row) + 1) || coveredByFocused((i32)(column) + 1, (i32)(row) + 1);
+            const bool touchesFocused = focused != nullptr && paneBesideFocused(*focused, (int)(column), (int)(row));
             GpuCell separator = padding;
             separator.codepoint = vertical && horizontal ? 0x253c : vertical ? 0x2502 : 0x2500;
             separator.foreground = packColor(touchesFocused ? dividerActive : divider);
@@ -1795,6 +1740,7 @@ void RendererImpl::capturePresentationState(const TerminalUpdate& update, const 
     presentationState.selection.tl.y += (i32)(frame.cellY);
     presentationState.selection.br.x += (i32)(frame.cellX);
     presentationState.selection.br.y += (i32)(frame.cellY);
+    presentationState.paneColumns = packPaneColumns(frame);
     presentationState.selectionForeground = update.selectionForeground;
     presentationState.selectionBackground = update.selectionBackground;
     presentationState.selectionColorMask = update.selectionColorMask;
@@ -1950,6 +1896,7 @@ void RendererImpl::recordCommands(FrameResources& frame, u32 imageIndex, const P
             state.hoveredLinkEnd,
             updateCount,
             composer.opts->cursorKeepSelectionFg ? 1u : 0u,
+            state.paneColumns,
         };
         vkCmdBindPipeline(frame.commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(frame.commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &frame.descriptorSet, 0, nullptr);
@@ -2474,10 +2421,7 @@ bool RendererImpl::update(const TerminalUpdate& update) {
         .rows = composer.geometry.rows,
         .cellX = 0,
         .cellY = 0,
-        .windowPixelWidth = composer.layout.pixelWidth,
-        .windowPixelHeight = composer.layout.pixelHeight,
         .focused = true,
-        .generation = 0,
     };
     return updatePanes(&frame, 1);
 }

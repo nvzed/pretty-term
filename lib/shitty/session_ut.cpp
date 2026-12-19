@@ -688,6 +688,42 @@ STD_TEST_SUITE(SessionSet) {
         STD_INSIST(SessionSet::liveSessions == 2);
     }
 
+    STD_TEST(SplitAfterClosingAPaneKeepsTheNewPaneVisible) {
+        Harness harness;
+        Vterm* const first = harness.sessions->activeTerminal();
+        harness.splitVertical();
+        // Close the focused (second) pane: the first survives, and its
+        // old slot stays behind in the layout tree as an orphan that
+        // still carries its id.
+        harness.closePane();
+        STD_INSIST(harness.sessions->visiblePaneCount() == 1);
+        STD_INSIST(harness.sessions->activeTerminal() == first);
+
+        // Split the survivor, then cycle back to it and split again. The
+        // second split must grow the live tree; a lookup that matched the
+        // orphan instead reports success and spawns a pane no rectangle
+        // covers, so the third pane never presents.
+        harness.splitHorizontal();
+        STD_INSIST(harness.sessions->visiblePaneCount() == 2);
+        harness.focusNextPane();
+        STD_INSIST(harness.sessions->activeTerminal() == first);
+        harness.splitHorizontal();
+        STD_INSIST(harness.sessions->visiblePaneCount() == 3);
+        u64 rowsTotal = 0;
+        u64 columnsTotal = 0;
+        VisiblePane pane;
+        for (size_t at = 0; at < 3; ++at) {
+            STD_INSIST(harness.sessions->visiblePane(at, pane));
+            STD_INSIST(pane.rows != 0 && pane.columns != 0);
+            rowsTotal += pane.rows;
+            columnsTotal += pane.columns;
+        }
+        // Three stacked panes span the full width and fill the height
+        // apart from the two one-cell separator rows.
+        STD_INSIST(rowsTotal == 22 && columnsTotal == 240);
+        STD_INSIST(SessionSet::liveSessions == 3);
+    }
+
     STD_TEST(DirectionalAndCyclicPaneFocus) {
         Harness harness;
         Vterm* const first = harness.sessions->activeTerminal();
@@ -789,6 +825,27 @@ STD_TEST_SUITE(SessionSet) {
         // no menu is offered (the real event then flows to it).
         first->feedPty(StringView(u8"\x1b[?1000h"));
         STD_INSIST(!harness.sessions->prepareContextMenu(10, 5, visible));
+    }
+
+    STD_TEST(PrepareContextMenuMapsStackedPanesFromTheTopLeft) {
+        // Pixels arrive with the origin at the window's top-left corner,
+        // so in a horizontal (stacked) split a small y is the top pane.
+        // A caller that hands over AppKit's bottom-up view point instead
+        // focuses the mirrored pane, which looks harmless in a side-by-
+        // side split and wrong as soon as the panes stack.
+        Harness harness;
+        Vterm* const top = harness.sessions->activeTerminal();
+        harness.splitHorizontal();
+        Vterm* const bottom = harness.sessions->activeTerminal();
+        int visible = -1;
+
+        STD_INSIST(harness.sessions->prepareContextMenu(5, 20, visible));
+        STD_INSIST(visible == 1);
+        STD_INSIST(harness.sessions->activeTerminal() == bottom);
+
+        STD_INSIST(harness.sessions->prepareContextMenu(5, 2, visible));
+        STD_INSIST(visible == 0);
+        STD_INSIST(harness.sessions->activeTerminal() == top);
     }
 
     STD_TEST(PointerPressInASiblingPaneFocusesIt) {

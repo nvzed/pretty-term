@@ -10,6 +10,7 @@
 #include "composer.h"
 #include "font_pack.h"
 #include "span_shaper.h"
+#include "pane_dividers.h"
 #include "render_synthesis.h"
 
 #include <lib/vterm/hex.h>
@@ -191,9 +192,6 @@ namespace {
         // into the app-lifetime pool.
         Vector<PaneState*> sparePanes_;
         Vector<PaneFrame> repaintFrames_;
-        u64 generation_ = 0;
-        u16 windowColumns_ = 0;
-        u16 windowRows_ = 0;
         size_t focusedIndex_ = 0;
         bool structureValid_ = false;
         Vector<TerminalCell> modelCells_;
@@ -264,6 +262,10 @@ bool ReferenceRendererImpl::selected(const TerminalUpdate& update, const Termina
     if (selection.empty()) {
         return false;
     }
+    // Both the rect and the cell are pane-local here, so "the whole row
+    // between the endpoints" already means the pane's own row. The GPU
+    // path compares window cells instead and needs the pane bound; see
+    // selectionCovers() and selectedCoordinate() in render.comp.
     const auto contains = [&](int x) {
         if (selection.rectangular) {
             return row >= selection.tl.y && row <= selection.br.y && x >= selection.tl.x && x < selection.br.x;
@@ -635,67 +637,8 @@ bool ReferenceRendererImpl::renderAll(const PaneFrame* frames, size_t count) {
         const Color divider = blend(dividerBase, focused.colors->defaultBackground, 180);
         const Color dividerActive = blend(focused.colors->defaultForeground, focused.colors->defaultBackground, 170);
         const PaneFrame& focusedFrame = frames[focusedIndex_];
-        const auto covered = [&](i32 column, i32 row, const PaneFrame& frame) {
-            return column >= (i32)(frame.cellX) && column < (i32)(frame.cellX) + (i32)(frame.columns) && row >= (i32)(frame.cellY) && row < (i32)(frame.cellY) + (i32)(frame.rows);
-        };
-        const auto anyCoveredAt = [&](i32 column, i32 row) {
-            if (column < 0 || row < 0 || column >= (i32)(composer_.geometry.columns) || row >= (i32)(composer_.geometry.rows)) {
-                return false;
-            }
-            for (size_t index = 0; index < count; ++index) {
-                if (covered(column, row, frames[index])) {
-                    return true;
-                }
-            }
-            return false;
-        };
-        // Separator columns and rows come from pane edges, not from
-        // neighbouring cells: at a junction every orthogonal neighbour
-        // is itself a separator cell, so a neighbour test paints the
-        // crossing as plain padding, leaving a one-cell gap in both
-        // lines. A column is a vertical separator when panes with
-        // overlapping rows end and start across it; a row likewise.
-        const auto separatorColumn = [&](i32 column) {
-            for (size_t left = 0; left < count; ++left) {
-                const PaneFrame& a = frames[left];
-                if ((i32)(a.cellX) + (i32)(a.columns) != column) {
-                    continue;
-                }
-                for (size_t right = 0; right < count; ++right) {
-                    const PaneFrame& b = frames[right];
-                    if ((i32)(b.cellX) != column + 1) {
-                        continue;
-                    }
-                    const i32 top = (i32)(a.cellY) > (i32)(b.cellY) ? (i32)(a.cellY) : (i32)(b.cellY);
-                    const i32 bottomA = (i32)(a.cellY) + (i32)(a.rows);
-                    const i32 bottomB = (i32)(b.cellY) + (i32)(b.rows);
-                    if (top < (bottomA < bottomB ? bottomA : bottomB)) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        };
-        const auto separatorRow = [&](i32 row) {
-            for (size_t above = 0; above < count; ++above) {
-                const PaneFrame& a = frames[above];
-                if ((i32)(a.cellY) + (i32)(a.rows) != row) {
-                    continue;
-                }
-                for (size_t below = 0; below < count; ++below) {
-                    const PaneFrame& b = frames[below];
-                    if ((i32)(b.cellY) != row + 1) {
-                        continue;
-                    }
-                    const i32 left = (i32)(a.cellX) > (i32)(b.cellX) ? (i32)(a.cellX) : (i32)(b.cellX);
-                    const i32 rightA = (i32)(a.cellX) + (i32)(a.columns);
-                    const i32 rightB = (i32)(b.cellX) + (i32)(b.columns);
-                    if (left < (rightA < rightB ? rightA : rightB)) {
-                        return true;
-                    }
-                }
-            }
-            return false;
+        const auto anyCoveredAt = [&](int column, int row) {
+            return column >= 0 && row >= 0 && column < (int)(composer_.geometry.columns) && row < (int)(composer_.geometry.rows) && paneCoversAny(frames, count, column, row);
         };
         const int cellWidth = (int)(composer_.geometry.cellPixelWidth);
         const int cellHeight = (int)(composer_.geometry.cellPixelHeight);
@@ -705,18 +648,15 @@ bool ReferenceRendererImpl::renderAll(const PaneFrame* frames, size_t count) {
         stroke = stroke < 1 ? 1 : stroke > 4 ? 4 : stroke;
         for (u32 row = 0; row < composer_.geometry.rows; ++row) {
             for (u32 column = 0; column < composer_.geometry.columns; ++column) {
-                if (anyCoveredAt((i32)(column), (i32)(row))) {
+                if (anyCoveredAt((int)(column), (int)(row))) {
                     continue;
                 }
-                const bool vertical = separatorColumn((i32)(column));
-                const bool horizontal = separatorRow((i32)(row));
+                const bool vertical = paneSeparatorColumn(frames, count, (int)(column));
+                const bool horizontal = paneSeparatorRow(frames, count, (int)(row));
                 if (!vertical && !horizontal) {
                     continue;
                 }
-                // Straight runs touch the focused pane orthogonally, a
-                // junction cell only diagonally, so all eight count.
-                const bool touchesFocused = covered((i32)(column)-1, (i32)(row)-1, focusedFrame) || covered((i32)(column), (i32)(row)-1, focusedFrame) || covered((i32)(column) + 1, (i32)(row)-1, focusedFrame) || covered((i32)(column)-1, (i32)(row), focusedFrame) || covered((i32)(column) + 1, (i32)(row), focusedFrame) || covered((i32)(column)-1, (i32)(row) + 1, focusedFrame) || covered((i32)(column), (i32)(row) + 1, focusedFrame) || covered((i32)(column) + 1, (i32)(row) + 1, focusedFrame);
-                const Color color = touchesFocused ? dividerActive : divider;
+                const Color color = paneBesideFocused(focusedFrame, (int)(column), (int)(row)) ? dividerActive : divider;
                 const int originX = (int)(composer_.layout.originX) + (int)(column)*cellWidth;
                 const int originY = (int)(composer_.layout.originY) + (int)(row)*cellHeight;
                 if (vertical) {
@@ -835,10 +775,7 @@ bool ReferenceRendererImpl::update(const TerminalUpdate& update) {
         .rows = composer_.geometry.rows,
         .cellX = 0,
         .cellY = 0,
-        .windowPixelWidth = composer_.layout.pixelWidth,
-        .windowPixelHeight = composer_.layout.pixelHeight,
         .focused = true,
-        .generation = 0,
     };
     return updatePanes(&frame, 1);
 }
@@ -928,9 +865,6 @@ bool ReferenceRendererImpl::updatePanesOnce(const PaneFrame* frames, size_t coun
             panes_.pushBack(composer_.pool->make<PaneState>());
         }
     }
-    generation_ = frames[0].generation;
-    windowColumns_ = composer_.geometry.columns;
-    windowRows_ = composer_.geometry.rows;
     structureValid_ = true;
     for (size_t index = 0; index < count; ++index) {
         const PaneFrame& frame = frames[index];
@@ -1023,10 +957,7 @@ bool ReferenceRendererImpl::repaint() {
             .rows = state.rows,
             .cellX = state.cellX,
             .cellY = state.cellY,
-            .windowPixelWidth = composer_.layout.pixelWidth,
-            .windowPixelHeight = composer_.layout.pixelHeight,
             .focused = index == focusedIndex_,
-            .generation = generation_,
         });
     }
     return updatePanes(repaintFrames_.data(), repaintFrames_.length());

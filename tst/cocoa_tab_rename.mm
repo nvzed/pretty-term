@@ -4,16 +4,17 @@
  * See the file LICENSE.MIT for the full license.
  */
 
-#include <lib/shitty/composer.h>
 #include <lib/shitty/options.h>
 #include <lib/shitty/session.h>
-#include <lib/shitty/ui_csd_tabs.h>
 #include <lib/vterm/listener.h>
+#include <lib/shitty/composer.h>
+#include <lib/shitty/ui_csd_tabs.h>
 
-#include <plt/platform.h>
-#include <plt/window.h>
 #include <std/lib/buffer.h>
 #include <std/mem/obj_pool.h>
+
+#include <plt/window.h>
+#include <plt/platform.h>
 
 #define Point MacLegacyPoint
 #define Rect MacLegacyRect
@@ -30,30 +31,74 @@ using namespace stl;
 
 namespace {
     struct TestSessions final: SessionSet {
-        Vterm* activeTerminal() const override { return nullptr; }
-        size_t visiblePaneCount() const override { return 0; }
-        bool visiblePane(size_t, VisiblePane&) const override { return false; }
-        size_t count() const override { return tabCount; }
-        size_t activeIndex() const override { return active; }
+        Vterm* activeTerminal() const override {
+            return nullptr;
+        }
+
+        size_t visiblePaneCount() const override {
+            return 0;
+        }
+
+        bool visiblePane(size_t, VisiblePane&) const override {
+            return false;
+        }
+
+        size_t count() const override {
+            return tabCount;
+        }
+
+        size_t activeIndex() const override {
+            return active;
+        }
+
         StringView title(size_t index) const override {
             return index == 0 ? StringView(u8"First title") : StringView(u8"Second title");
         }
-        void activate(size_t index) override { active = index; }
+
+        void activate(size_t index) override {
+            active = index;
+        }
+
         bool renameTab(size_t index, StringView title) override {
             renamed = index;
             name = Buffer(title);
             return true;
         }
-        void newSession() override {}
-        bool close(size_t) override { return false; }
-        bool prepareContextMenu(int, int, int&) override { return false; }
-        bool splitVertical() override { return false; }
-        bool splitHorizontal() override { return false; }
-        bool closeFocusedPane() override { return false; }
-        bool focusNextPane() override { return false; }
-        bool focusPreviousPane() override { return false; }
-        bool focusPane(PaneDirection) override { return false; }
-        u64 structureGeneration() const override { return 0; }
+
+        void newSession() override {
+        }
+
+        bool close(size_t) override {
+            return false;
+        }
+
+        bool prepareContextMenu(int, int, int&) override {
+            return false;
+        }
+
+        bool splitVertical() override {
+            return false;
+        }
+
+        bool splitHorizontal() override {
+            return false;
+        }
+
+        bool closeFocusedPane() override {
+            return false;
+        }
+
+        bool focusNextPane() override {
+            return false;
+        }
+
+        bool focusPreviousPane() override {
+            return false;
+        }
+
+        bool focusPane(PaneDirection) override {
+            return false;
+        }
 
         size_t tabCount = 2;
         size_t active = 0;
@@ -61,9 +106,11 @@ namespace {
         Buffer name;
     };
 
-    void drainMainQueue() {
+    static void drainMainQueue() {
         __block BOOL done = NO;
-        dispatch_async(dispatch_get_main_queue(), ^{ done = YES; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+          done = YES;
+        });
         NSDate* const deadline = [NSDate dateWithTimeIntervalSinceNow:2];
         while (!done && deadline.timeIntervalSinceNow > 0) {
             [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.001]];
@@ -71,36 +118,34 @@ namespace {
         assert(done);
     }
 
-    void publishTabs(Composer& composer) {
+    static void publishTabs(Composer& composer) {
         for (IntrusiveNode* node = composer.sessionsChangedListeners.mutFront(); node != composer.sessionsChangedListeners.mutEnd(); node = node->next) {
             static_cast<Listener*>(node)->onListen();
         }
         drainMainQueue();
     }
 
-    NSMenu* capturedMenu = nil;
+    static NSMenu* capturedMenu = nil;
 
-    void captureContextMenu(id, SEL, NSMenu* menu, NSEvent*, NSView*) {
+    static void captureContextMenu(id, SEL, NSMenu* menu, NSEvent*, NSView*) {
         capturedMenu = [menu retain];
     }
 
-    NSMenuItem* renameItem(NSMenu* menu) {
+    static NSMenuItem* renameItem(NSMenu* menu) {
         NSMenuItem* const item = [menu itemWithTitle:@"Rename Tab\u2026"];
         assert(item != nil);
         return item;
     }
 
-    void activate(NSMenuItem* item) {
+    static void activate(NSMenuItem* item) {
         assert([NSApp sendAction:item.action to:item.target from:item]);
         drainMainQueue();
     }
 
-    NSTextView* fieldEditor(NSWindow* window, const char* stage) {
+    static NSTextView* fieldEditor(NSWindow* window, const char* stage) {
         NSResponder* const responder = window.firstResponder;
         if (![responder isKindOfClass:[NSTextView class]]) {
-            fprintf(stderr, "%s: expected the tab field editor, got %s (content %s, layout %s)\n", stage,
-                NSStringFromClass(responder.class).UTF8String, NSStringFromRect(window.contentView.bounds).UTF8String,
-                NSStringFromRect(window.contentLayoutRect).UTF8String);
+            fprintf(stderr, "%s: expected the tab field editor, got %s (content %s, layout %s)\n", stage, NSStringFromClass(responder.class).UTF8String, NSStringFromRect(window.contentView.bounds).UTF8String, NSStringFromRect(window.contentLayoutRect).UTF8String);
             abort();
         }
         NSTextView* const editor = (NSTextView*)(responder);
@@ -136,8 +181,7 @@ int main() {
         Method const popup = class_getClassMethod(NSMenu.class, @selector(popUpContextMenu:withEvent:forView:));
         IMP const original = method_setImplementation(popup, (IMP)(captureContextMenu));
         const NSPoint point = [strip convertPoint:NSMakePoint(40, 42) toView:nil];
-        NSEvent* const click = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:point
-            modifierFlags:0 timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
+        NSEvent* const click = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:point modifierFlags:0 timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
         [strip rightMouseDown:click];
         method_setImplementation(popup, original);
         assert(capturedMenu != nil);

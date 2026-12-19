@@ -16,13 +16,22 @@ void PaneLayout::init(u64 paneId) {
     root = 0;
 }
 
-int PaneLayout::findLeaf(u64 paneId) const {
-    for (size_t at = 0; at < nodes.length(); ++at) {
-        if (nodes[at].leaf && nodes[at].paneId == paneId) {
-            return (int)(at);
-        }
+int PaneLayout::findLeafUnder(int nodeIndex, u64 paneId) const {
+    if (nodeIndex < 0) {
+        return -1;
     }
-    return -1;
+    const Node& node = nodes[(size_t)(nodeIndex)];
+    if (node.leaf) {
+        return node.paneId == paneId ? nodeIndex : -1;
+    }
+    const int found = findLeafUnder(node.first, paneId);
+    return found >= 0 ? found : findLeafUnder(node.second, paneId);
+}
+
+int PaneLayout::findLeaf(u64 paneId) const {
+    // Reachable slots only: remove() orphans the dead leaf in place, and a
+    // stale slot still carries its old pane id.
+    return findLeafUnder(root, paneId);
 }
 
 bool PaneLayout::split(u64 paneId, bool vertical, u64 newPaneId, u16 axisCells) {

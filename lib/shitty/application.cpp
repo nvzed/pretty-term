@@ -486,7 +486,6 @@ bool ApplicationImpl::presentTerminal() {
     terminals.clear();
     frames.grow(paneCount);
     terminals.grow(paneCount);
-    const u64 generation = composer.sessions->structureGeneration();
     for (size_t index = 0; index < paneCount; ++index) {
         VisiblePane pane;
         if (!composer.sessions->visiblePane(index, pane)) {
@@ -500,10 +499,7 @@ bool ApplicationImpl::presentTerminal() {
             .rows = pane.rows,
             .cellX = pane.cellX,
             .cellY = pane.cellY,
-            .windowPixelWidth = composer.layout.pixelWidth,
-            .windowPixelHeight = composer.layout.pixelHeight,
             .focused = pane.focused,
-            .generation = generation,
         });
         terminals.pushBack(pane.terminal);
     }

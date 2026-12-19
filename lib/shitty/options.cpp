@@ -69,12 +69,12 @@ namespace {
         bool hidden = false;
     };
 
-// macOS has no extra text padding by default.
-#if defined(__APPLE__)
-    static const char* const defaultBorder = "0";
-#else
-    static const char* const defaultBorder = "2";
-#endif
+    // macOS has no extra text padding by default.
+    #if defined(__APPLE__)
+        static const char* const defaultBorder = "0";
+    #else
+        static const char* const defaultBorder = "2";
+    #endif
 
     static const OptionDesc optionsTable[] = {
         {"altScroll", OptionKind::NoArg, "true", "false", "Alternate scroll mode"},

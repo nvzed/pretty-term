@@ -31,7 +31,11 @@
 
 #import <objc/runtime.h>
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
 using namespace stl;
 
@@ -154,6 +158,7 @@ namespace {
         void tabSelected(size_t index);
         void tabClosed(size_t index);
         void tabOpened();
+        void splitActive(bool vertical);
         NSMenu* paneMenuForEvent(NSEvent* event, NSView* view);
         NSMenu* buildMenu(bool forTab, size_t tabIndex, int paneIndex);
         void paneMenuAction(int tag, size_t tabIndex);
@@ -475,7 +480,7 @@ namespace {
     constexpr CGFloat csdStripCellHeight = 28;
     constexpr CGFloat csdStripCellWidth = 220;
 
-    CGFloat stripCellMain(NSRect bounds, NSUInteger count, bool vertical, CGFloat preferred) {
+    static CGFloat stripCellMain(NSRect bounds, NSUInteger count, bool vertical, CGFloat preferred) {
         if (count == 0) {
             return preferred;
         }
@@ -667,8 +672,12 @@ void CsdTabsUi::stopObservingWindow() {
 }
 
 void CsdTabsUi::redraw() {
-    bar.needsDisplay = YES;
-    seam.needsDisplay = YES;
+    // The two well views exist only while the strip sits on the top
+    // edge; every other position draws into the strip view alone.
+    if (bar != nil) {
+        bar.needsDisplay = YES;
+        seam.needsDisplay = YES;
+    }
     if (strip != nil) {
         // A content resize moves the strip's edge: refit the frame (and
         // the reservation, unchanged) before repainting.
@@ -703,16 +712,31 @@ void CsdTabsUi::tabClosed(size_t index) {
     }
 }
 
+namespace {
+    // Publishes an action to every listener on the list in registration
+    // order: a menu item then takes exactly the path its chord does.
+    static void publishAction(IntrusiveList& listeners) {
+        for (IntrusiveNode* node = listeners.mutFront(); node != listeners.mutEnd();) {
+            Listener* const listener = static_cast<Listener*>(node);
+            node = node->next;
+            listener->onListen();
+        }
+    }
+}
+
 void CsdTabsUi::tabOpened() {
     if (composer.sessions == nullptr) {
         return;
     }
     // Use the same recoverable spawn path as the new-tab chord.
-    for (IntrusiveNode* node = composer.newTabListeners.mutFront(); node != composer.newTabListeners.mutEnd();) {
-        Listener* const listener = static_cast<Listener*>(node);
-        node = node->next;
-        listener->onListen();
-    }
+    publishAction(composer.newTabListeners);
+}
+
+void CsdTabsUi::splitActive(bool vertical) {
+    // The chords' listeners own the recoverable split path (a failed PTY
+    // spawn is logged there, not thrown into AppKit), so the menus go
+    // through them rather than calling SessionSet::split*() directly.
+    publishAction(vertical ? composer.splitVerticalListeners : composer.splitHorizontalListeners);
 }
 
 namespace {
@@ -741,11 +765,7 @@ void CsdTabsUi::paneMenuAction(int tag, size_t tabIndex) {
             if (wanted < sessions->count() && wanted != sessions->activeIndex()) {
                 tabSelected(wanted);
             }
-            if (tag == paneMenuSplitRight) {
-                sessions->splitVertical();
-            } else {
-                sessions->splitHorizontal();
-            }
+            splitActive(tag == paneMenuSplitRight);
             break;
         case paneMenuClosePane:
             if (sessions->closeFocusedPane()) {
@@ -779,9 +799,10 @@ void CsdTabsUi::paneMenuAction(int tag, size_t tabIndex) {
 }
 
 namespace {
-    void addMenuItem(NSMenu* menu, PaneMenuActionTarget* target, NSString* title, int tag, BOOL enabled, NSString* key, NSEventModifierFlags modifiers) {
+    static void addMenuItem(NSMenu* menu, PaneMenuActionTarget* target, NSString* title, int tag, BOOL enabled, NSString* key, NSEventModifierFlags modifiers) {
         NSMenuItem* const item = [[NSMenuItem alloc] initWithTitle:title action:@selector(activate:) keyEquivalent:key];
-        // NSMenuItem's target is non-owning.
+        // NSMenuItem's target is weak, so representedObject (strong) is
+        // what keeps the target alive for the item's lifetime.
         item.representedObject = target;
         item.target = target;
         item.tag = tag;
@@ -802,8 +823,26 @@ NSMenu* CsdTabsUi::buildMenu(bool forTab, size_t tabIndex, int paneIndex) {
     };
     SessionSet* const sessions = composer.sessions;
     const size_t tabCount = sessions != nullptr ? sessions->count() : 0;
+    // The pane the split items would act on: the clicked one, or the
+    // focused pane of the tab the menu belongs to when the menu has no
+    // clicked pane (the tab strip, the app menu). Only the active tab's
+    // panes are resolvable; a background tab's menu stays enabled
+    // rather than guess.
     VisiblePane pane;
-    const bool havePane = !forTab && sessions != nullptr && paneIndex >= 0 && sessions->visiblePane((size_t)(paneIndex), pane);
+    bool havePane = false;
+    if (sessions != nullptr) {
+        if (!forTab && paneIndex >= 0) {
+            havePane = sessions->visiblePane((size_t)(paneIndex), pane);
+        } else if ((forTab ? tabIndex : sessions->activeIndex()) == sessions->activeIndex()) {
+            for (size_t at = 0; at < sessions->visiblePaneCount() && !havePane; ++at) {
+                VisiblePane candidate;
+                if (sessions->visiblePane(at, candidate) && candidate.focused) {
+                    pane = candidate;
+                    havePane = true;
+                }
+            }
+        }
+    }
     const u16 minimum = PaneLayout::minimumCells;
     if (!forTab || tabIndex < tabCount) {
         const BOOL splitRight = !havePane || pane.columns >= 2 * minimum + 1;
@@ -832,6 +871,8 @@ void CsdTabsUi::installAppMenu() {
     if (mainMenu == nil) {
         return;
     }
+    // Install once per process: a main menu that already carries a Tab
+    // item belongs to a host that built its own, so leave it alone.
     for (NSMenuItem* const item in mainMenu.itemArray) {
         if ([item.title isEqualToString:@"Tab"]) {
             return;
@@ -988,10 +1029,11 @@ void CsdTabsUi::endRename(bool commit) {
 void CsdTabsUi::openConfigInEditor() {
     // The file this process loaded (Options records the resolution:
     // -config, else XDG, else $HOME/.config/<id>/<id>.toml), so the
-    // editor always opens the live config, never a lookalike.
-    StringView path = composer.opts->configPath;
+    // editor always opens the live config, never a lookalike. The path
+    // is copied into local storage because cStr() below terminates it in
+    // place and the option's own buffer must stay untouched.
     Buffer storage;
-    if (path.empty()) {
+    if (composer.opts->configPath.empty()) {
         NSDictionary* const environment = [[NSProcessInfo processInfo] environment];
         NSString* const xdg = environment[@"XDG_CONFIG_HOME"];
         NSString* const home = xdg != nil && xdg.length != 0 ? nil : environment[@"HOME"];
@@ -1003,13 +1045,10 @@ void CsdTabsUi::openConfigInEditor() {
         NSString* const resolved = xdg != nil && xdg.length != 0 ? [[NSString alloc] initWithFormat:@"%@/%@/%@.toml", root, identifier, identifier] : [[NSString alloc] initWithFormat:@"%@/.config/%@/%@.toml", root, identifier, identifier];
         storage.append([resolved UTF8String], [resolved lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
         [resolved release];
-        path = StringView(storage);
     } else {
-        storage.append(path.data(), path.length());
-        path = StringView(storage);
+        storage.append(composer.opts->configPath.data(), composer.opts->configPath.length());
     }
-    Buffer pathCopy(path);
-    NSString* const pathString = [NSString stringWithUTF8String:pathCopy.cStr()];
+    NSString* const pathString = [NSString stringWithUTF8String:storage.cStr()];
     if (pathString == nil) {
         return;
     }
@@ -1022,9 +1061,15 @@ void CsdTabsUi::openConfigInEditor() {
         }
         return;
     }
-    if (![files fileExistsAtPath:pathString] && ![files createFileAtPath:pathString contents:nil attributes:nil]) {
+    // Create the file when it is missing. O_EXCL makes the existence
+    // check and the creation one step, so a config another process has
+    // just created is opened, never truncated to the empty template.
+    const int created = ::open(pathString.UTF8String, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (created >= 0) {
+        ::close(created);
+    } else if (errno != EEXIST) {
         if (composer.opts->vt.verbose) {
-            fprintf(stderr, "%s: tabs: cannot create config file %s\n", composer.brand->identifierCString(), pathString.UTF8String);
+            fprintf(stderr, "%s: tabs: cannot create config file %s: %s\n", composer.brand->identifierCString(), pathString.UTF8String, strerror(errno));
         }
         return;
     }
@@ -1043,7 +1088,12 @@ NSMenu* CsdTabsUi::paneMenuForEvent(NSEvent* event, NSView* view) {
     if (sessions == nullptr || view == nil) {
         return nil;
     }
+    // PltView is not flipped: AppKit hands the point in bottom-up view
+    // coordinates, while prepareContextMenu() takes window framebuffer
+    // pixels with the origin at the top-left corner, like every other
+    // pointer path (see WindowImpl::pointerPosition).
     NSPoint point = [view convertPoint:event.locationInWindow fromView:nil];
+    point.y = view.bounds.size.height - point.y;
     point = [view convertPointToBacking:point];
     int paneIndex = -1;
     const bool offered = sessions->prepareContextMenu((int)(point.x), (int)(point.y), paneIndex);

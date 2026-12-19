@@ -23,15 +23,17 @@ struct PaneRect {
 // pane, an internal node divides its rectangle between two subtrees along
 // one axis with a one-cell separator. Nodes are addressed by index, so the
 // vector may reallocate freely; removing a leaf copies its sibling subtree
-// root over the parent slot and orphans the dead nodes. Sizes are stored
-// as per-mille shares so a window resize rescales the tree instead of
-// re-deriving it.
+// root over the parent slot and orphans the dead nodes. An internal node
+// carries its first subtree's share so a window resize rescales the tree;
+// splits currently always set it to an even half.
 struct PaneLayout {
     struct Node {
         bool leaf = true;
         u64 paneId = 0;
         // Alongside (vertical separator) when true, stacked otherwise.
         bool vertical = false;
+        // The first subtree's fraction of the axis, in per-mille. Splits
+        // write 500; nothing else moves it until divider dragging exists.
         u16 sharePermille = 500;
         int first = -1;
         int second = -1;
@@ -44,7 +46,9 @@ struct PaneLayout {
     void init(u64 paneId);
     // Divide the named leaf in two. axisCells is the leaf's current size
     // along the split axis; a leaf too small for two minimum panes plus
-    // the separator refuses.
+    // the separator refuses. A pane that is not in the live tree refuses
+    // too: remove() leaves its slots behind, and splitting one of those
+    // would report success while changing nothing reachable.
     bool split(u64 paneId, bool vertical, u64 newPaneId, u16 axisCells);
     void remove(u64 paneId);
     bool empty() const;
@@ -54,7 +58,10 @@ struct PaneLayout {
     int root = -1;
 
 private:
+    // Live tree only: a node counts when it is reachable from root, so
+    // orphaned slots from earlier removals can never match.
     int findLeaf(u64 paneId) const;
+    int findLeafUnder(int node, u64 paneId) const;
     int findParent(int node, int leaf) const;
     int copySubtree(int src, stl::Vector<Node>& dst) const;
     void rebuild();

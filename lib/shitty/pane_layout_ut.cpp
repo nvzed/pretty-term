@@ -12,7 +12,7 @@
 using namespace stl;
 
 namespace {
-    const PaneRect* findRect(const Vector<PaneRect>& rects, u64 paneId) {
+    static const PaneRect* findRect(const Vector<PaneRect>& rects, u64 paneId) {
         for (size_t at = 0; at < rects.length(); ++at) {
             if (rects[at].paneId == paneId) {
                 return &rects[at];
@@ -124,6 +124,56 @@ STD_TEST_SUITE(PaneLayout) {
         layout.layout(80, 24, rects);
         STD_INSIST(rects.length() == 1);
         STD_INSIST(rects[0].paneId == 1 && rects[0].columns == 80 && rects[0].rows == 24);
+    }
+
+    STD_TEST(RemovedPaneIsNotSplittableOrRemovableFromItsOrphanedSlot) {
+        PaneLayout layout;
+        layout.init(1);
+        STD_INSIST(layout.split(1, true, 2, 80));
+        // Closing the first pane leaves pane 2 as the whole tree; its
+        // old sibling slot still carries pane 1's id.
+        layout.remove(1);
+        Vector<PaneRect> rects;
+        layout.layout(80, 24, rects);
+        STD_INSIST(rects.length() == 1 && rects[0].paneId == 2);
+        // The orphaned slot must not answer for pane 1: a split through
+        // it would report success and leave the new pane unreachable,
+        // and a remove through it would silently do nothing.
+        STD_INSIST(!layout.split(1, true, 3, 80));
+        layout.remove(1);
+        layout.layout(80, 24, rects);
+        STD_INSIST(rects.length() == 1 && rects[0].paneId == 2);
+        // The live pane still splits normally.
+        STD_INSIST(layout.split(2, false, 4, 24));
+        layout.layout(80, 24, rects);
+        STD_INSIST(rects.length() == 2);
+        STD_INSIST(findRect(rects, 4) != nullptr);
+    }
+
+    STD_TEST(SplitAfterSiblingRemovalFindsTheLiveLeaf) {
+        PaneLayout layout;
+        layout.init(1);
+        STD_INSIST(layout.split(1, true, 2, 80));
+        // Removing the new pane collapses the split onto pane 1 at the
+        // full width, orphaning both leaves of the old split in place.
+        layout.remove(2);
+        // Splitting the survivor again must grow the live tree, not one
+        // of those orphaned slots: the fresh pane has to be reachable.
+        STD_INSIST(layout.split(1, false, 3, 24));
+        Vector<PaneRect> rects;
+        layout.layout(80, 24, rects);
+        STD_INSIST(rects.length() == 2);
+        const PaneRect* const survivor = findRect(rects, 1);
+        const PaneRect* const fresh = findRect(rects, 3);
+        STD_INSIST(survivor != nullptr && fresh != nullptr);
+        STD_INSIST(survivor->columns == 80 && survivor->rows == 11);
+        STD_INSIST(fresh->columns == 80 && fresh->rows == 12);
+        // Closing the survivor now leaves the fresh pane alone, and the
+        // orphaned slot that still carries its id must not stand in.
+        layout.remove(1);
+        layout.layout(80, 24, rects);
+        STD_INSIST(rects.length() == 1);
+        STD_INSIST(rects[0].paneId == 3 && rects[0].columns == 80 && rects[0].rows == 24);
     }
 
     STD_TEST(WindowResizeRescalesShares) {

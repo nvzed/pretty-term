@@ -12,9 +12,11 @@ from harness import Shitty
 
 class PaneTest(unittest.TestCase):
     def settle(self, terminal):
-        # An empty write pumps one frame through the harness, so the
-        # presented screen catches up with the new arrangement.
-        terminal.write(b"")
+        # Present the arrangement the split just produced: the panes'
+        # terminals each emitted their own resize, and this pumps the
+        # frame that carries them to the harness's snapshot.
+        terminal.present()
+
     def test_fresh_tab_has_one_focused_pane(self):
         with Shitty(columns=10, rows=6) as terminal:
             self.assertEqual(terminal.pane_state(), (1, 0))

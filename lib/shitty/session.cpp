@@ -137,8 +137,6 @@ namespace {
         size_t count() const override;
         size_t activeIndex() const override;
         StringView title(size_t index) const override;
-        u64 structureGeneration() const override;
-
         bool key(const plt::KeyInput& input) override;
         bool text(const plt::TextInput& input) override;
         bool pointerMotion(const plt::PointerMotionInput& input) override;
@@ -198,7 +196,6 @@ namespace {
 
         void everyTerminalResized();
         void layoutChanged();
-        VtPointerPosition pointerPosition(int x, int y);
         VtPointerPosition pointerPositionFor(const Pane& pane, int x, int y) const;
         void everyTerminalFontChanged();
         void everyTerminalConfigChanged();
@@ -228,7 +225,6 @@ namespace {
         bool canReap(Vterm* terminal) const;
         void ptyEof(u64 sessionId);
         void closeEndedSessions();
-        PtySize ptySize() const;
         PtySize ptySizeFor(u16 columns, u16 rows) const;
         PtySize ptySize(const Pane& pane) const;
 
@@ -254,7 +250,6 @@ namespace {
         Vector<Tab> tabs;
         size_t count_ = 0;
         size_t active_ = 0;
-        u64 structureGeneration_ = 1;
         // Closed panes whose arena is not yet safe to drop; the reaper
         // fiber drains this. Same storage discipline as tabs.
         Vector<Grave> graves;
@@ -442,7 +437,10 @@ SessionSetImpl::~SessionSetImpl() noexcept {
     for (size_t at = 0; at < graveCount_; ++at) {
         delete graves[at].arena;
     }
-    if (count_ == 0 && tabs.length() != 0) {
+    // Closing the last tab keeps its record (and storage) so the renderer
+    // can still reach the dead terminals until teardown; count_ is zero
+    // then and tabs[0] is that record.
+    if (count_ == 0 && tabs.length() != 0 && tabs[0].storage != nullptr) {
         delete tabs[0].storage;
     }
     SessionSet::liveSessions = 0;
@@ -697,7 +695,6 @@ bool SessionSetImpl::close(size_t index) {
         tabs.mut(count_) = Tab{};
     }
     recountLive();
-    ++structureGeneration_;
     dragPaneId_ = 0;
     if (count_ == 0) {
         // The window is closing with this last tab; the renderer keeps
@@ -743,7 +740,6 @@ bool SessionSetImpl::closePaneAt(size_t tabIndex, size_t paneIndex) {
     }
     --tab.paneCount;
     recountLive();
-    ++structureGeneration_;
     if (dragPaneId_ == closedId) {
         dragPaneId_ = 0;
     }
@@ -784,7 +780,6 @@ void SessionSetImpl::activate(size_t index) {
     }
     active_ = index;
     presentTab(tabs.mut(index));
-    ++structureGeneration_;
     if (composer.opts->vt.verbose) {
         fprintf(stderr, "%s: session: activated %zu of %zu\n", composer.brand->identifierCString(), index + 1, count_);
     }
@@ -866,7 +861,6 @@ bool SessionSetImpl::split(bool vertical) {
         throw;
     }
     recountLive();
-    ++structureGeneration_;
     applyLayout(tab);
     giveFocus(tab, tab.paneCount - 1);
     publishWindowTitle(StringView(*focusedPane(tab).title));
@@ -1008,13 +1002,6 @@ void SessionSetImpl::layoutChanged() {
     for (size_t at = 0; at < tab.paneCount; ++at) {
         tab.panes[at].terminal->expose();
     }
-}
-
-VtPointerPosition SessionSetImpl::pointerPosition(int x, int y) {
-    pointerKnown_ = true;
-    pointerX_ = x;
-    pointerY_ = y;
-    return composer.layout.pointerPosition(x, y);
 }
 
 VtPointerPosition SessionSetImpl::pointerPositionFor(const Pane& pane, int x, int y) const {
@@ -1207,10 +1194,6 @@ PtySize SessionSetImpl::ptySizeFor(u16 columns, u16 rows) const {
         .pixelWidth = (u32)(columns)*composer.geometry.cellPixelWidth,
         .pixelHeight = (u32)(rows)*composer.geometry.cellPixelHeight,
     };
-}
-
-PtySize SessionSetImpl::ptySize() const {
-    return ptySizeFor(composer.geometry.columns, composer.geometry.rows);
 }
 
 PtySize SessionSetImpl::ptySize(const Pane& pane) const {
@@ -1425,10 +1408,6 @@ bool SessionSetImpl::visiblePane(size_t index, VisiblePane& out) const {
         --index;
     }
     return false;
-}
-
-u64 SessionSetImpl::structureGeneration() const {
-    return structureGeneration_;
 }
 
 void CallSessionAction::onListen(void*) {
