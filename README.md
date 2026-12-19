@@ -21,7 +21,7 @@ environment names, help/version text, desktop entry, and icon.
 
 ## macOS appearance
 
-Open **Tab → Settings** (Cmd-,) and click **Apply** to reload your changes.
+Open **Pretty → Settings** (Cmd-,) and click **Apply** to reload your changes.
 To preview a theme, choose **Fixed theme**, **Light theme** or **Dark theme**
 and search the catalog. Double-click a row or click **Use Selected Theme**.
 You can set both light and dark choices before clicking **Apply**. Selecting
@@ -162,9 +162,9 @@ equalized setup from inside every terminal before measuring anything.
   the same actions as a menu.
 - Tabs can be renamed from the UI: double-click a tab (or use Rename Tab
   in its right-click menu or the Tab app menu) and type; clearing the
-  name hands the label back to the shell's title. The Tab menu in the
-  menu bar carries New Tab, both splits, rename and close actions, plus
-  Settings (Cmd-,) on macOS. **Open Configuration File** still opens the
+  name hands the label back to the shell's title. On macOS use **File** to open a tab,
+  **Tab** to navigate and style tabs, and **Pane** to split or move focus.
+  The application menu contains Settings (Cmd-,). **Open Configuration File** still opens the
   TOML in your editor. Send SIGUSR1 to reload manual edits.
 - **Tab Icon** and **Color Label** in the Tab menu or a tab's context
   menu decorate a tab independently of the shell title until it closes.

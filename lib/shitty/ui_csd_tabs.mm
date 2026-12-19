@@ -943,6 +943,10 @@ namespace {
     constexpr int paneMenuRenameTab = 6;
     constexpr int paneMenuSettings = 7;
     constexpr int paneMenuEditConfig = 8;
+    enum MenuAction {
+        closeCurrent = 9, copyText, pasteText, increaseFont, decreaseFont,
+        resetFont, previousTab, nextTab, previousPane, nextPane
+    };
 }
 
 void CsdTabsUi::paneMenuAction(int tag, size_t tabIndex) {
@@ -963,6 +967,30 @@ void CsdTabsUi::paneMenuAction(int tag, size_t tabIndex) {
         return;
     }
     switch (tag) {
+        case closeCurrent:
+            publishAction(composer.closeTabListeners);
+            break;
+        case copyText:
+        case pasteText:
+            publishAction(tag == copyText ? composer.copyListeners : composer.pasteListeners);
+            break;
+        case increaseFont:
+            publishAction(composer.fontIncListeners);
+            break;
+        case decreaseFont:
+            publishAction(composer.fontDecListeners);
+            break;
+        case resetFont:
+            publishAction(composer.fontResetListeners);
+            break;
+        case previousTab:
+        case nextTab:
+            publishAction(tag == previousTab ? composer.prevTabListeners : composer.nextTabListeners);
+            break;
+        case previousPane:
+        case nextPane:
+            publishAction(tag == previousPane ? composer.focusPanePreviousListeners : composer.focusPaneNextListeners);
+            break;
         case paneMenuSplitRight:
         case paneMenuSplitDown:
             // Splits act on the active tab, so a background tab's menu
@@ -1007,7 +1035,7 @@ void CsdTabsUi::paneMenuAction(int tag, size_t tabIndex) {
 }
 
 namespace {
-    static void addMenuItem(NSMenu* menu, PaneMenuActionTarget* target, NSString* title, int tag, BOOL enabled, NSString* key, NSEventModifierFlags modifiers) {
+    static void addMenuItem(NSMenu* menu, PaneMenuActionTarget* target, NSString* title, int tag, BOOL enabled, NSString* key, NSEventModifierFlags modifiers, NSInteger index = -1) {
         NSMenuItem* const item = [[NSMenuItem alloc] initWithTitle:title action:@selector(activate:) keyEquivalent:key];
         // NSMenuItem's target is weak, so representedObject (strong) is
         // what keeps the target alive for the item's lifetime.
@@ -1016,7 +1044,7 @@ namespace {
         item.tag = tag;
         item.enabled = enabled;
         item.keyEquivalentModifierMask = modifiers;
-        [menu addItem:item];
+        [menu insertItem:item atIndex:index < 0 ? menu.numberOfItems : index];
         [item release];
     }
 }
@@ -1081,7 +1109,7 @@ NSMenu* CsdTabsUi::buildMenu(bool forTab, size_t tabIndex, int paneIndex) {
         if (tabIndex < tabCount) {
             addItem(@"Rename Tab\u2026", paneMenuRenameTab, YES, @"", 0);
             addDecorationMenus(menu, target);
-            addItem(@"Close Tab", paneMenuCloseTab, YES, @"w", NSEventModifierFlagCommand);
+            addItem(@"Close Tab", paneMenuCloseTab, YES, @"", 0);
         }
     } else {
         [menu addItem:[NSMenuItem separatorItem]];
@@ -1107,22 +1135,74 @@ void CsdTabsUi::installAppMenu() {
     PaneMenuActionTarget* const target = [[PaneMenuActionTarget alloc] init];
     target->owner = this;
     target->tabIndex = (size_t)(-1);
-    NSMenu* const tabMenu = [[NSMenu alloc] initWithTitle:@"Tab"];
-    addMenuItem(tabMenu, target, @"New Tab", paneMenuNewTab, YES, @"t", NSEventModifierFlagCommand);
-    addMenuItem(tabMenu, target, @"Split Right", paneMenuSplitRight, YES, @"d", NSEventModifierFlagCommand);
-    addMenuItem(tabMenu, target, @"Split Down", paneMenuSplitDown, YES, @"d", NSEventModifierFlagCommand | NSEventModifierFlagShift);
-    [tabMenu addItem:[NSMenuItem separatorItem]];
-    addMenuItem(tabMenu, target, @"Settings\u2026", paneMenuSettings, YES, @",", NSEventModifierFlagCommand);
-    addMenuItem(tabMenu, target, @"Open Configuration File…", paneMenuEditConfig, YES, @"", 0);
-    addMenuItem(tabMenu, target, @"Rename Tab\u2026", paneMenuRenameTab, YES, @"", 0);
-    addDecorationMenus(tabMenu, target);
-    addMenuItem(tabMenu, target, @"Close Pane", paneMenuClosePane, YES, @"w", NSEventModifierFlagCommand | NSEventModifierFlagOption);
-    addMenuItem(tabMenu, target, @"Close Tab", paneMenuCloseTab, YES, @"", 0);
-    NSMenuItem* const header = [[NSMenuItem alloc] initWithTitle:@"Tab" action:nil keyEquivalent:@""];
-    header.submenu = tabMenu;
-    [mainMenu addItem:header];
-    [header release];
-    [tabMenu release];
+    const auto cmd = NSEventModifierFlagCommand;
+    const auto shift = cmd | NSEventModifierFlagShift;
+    const auto option = cmd | NSEventModifierFlagOption;
+    auto section = [&](NSString* title) {
+        NSMenuItem* header = [mainMenu addItemWithTitle:title action:nil keyEquivalent:@""];
+        header.submenu = [[[NSMenu alloc] initWithTitle:title] autorelease];
+        return header.submenu;
+    };
+    auto action = [&](NSMenu* menu, NSString* title, int tag, NSString* key, NSEventModifierFlags modifiers) {
+        addMenuItem(menu, target, title, tag, YES, key, modifiers);
+    };
+
+    // Keep About, Hide and Quit supplied by the platform. Insert preferences
+    // just after About so both brands follow the macOS application menu.
+    NSMenu* app = mainMenu.itemArray.firstObject.submenu;
+    if (app) {
+        NSInteger position = MIN(2, app.numberOfItems);
+        addMenuItem(app, target, @"Settings…", paneMenuSettings, YES, @",", cmd, position++);
+        addMenuItem(app, target, @"Open Configuration File…", paneMenuEditConfig, YES, @"", 0, position++);
+        [app insertItem:[NSMenuItem separatorItem] atIndex:position];
+    }
+
+    NSMenu* file = section(@"File");
+    action(file, @"New Tab", paneMenuNewTab, @"t", cmd);
+    [file addItem:[NSMenuItem separatorItem]];
+    action(file, @"Close", closeCurrent, @"w", cmd);
+
+    NSMenu* edit = section(@"Edit");
+    [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+    [edit addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
+    [edit addItem:[NSMenuItem separatorItem]];
+    [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    action(edit, @"Copy", copyText, @"c", cmd);
+    action(edit, @"Paste", pasteText, @"v", cmd);
+    [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+
+    NSMenu* view = section(@"View");
+    action(view, @"Increase Font Size", increaseFont, @"=", cmd);
+    action(view, @"Decrease Font Size", decreaseFont, @"-", cmd);
+    action(view, @"Reset Font Size", resetFont, @"0", cmd);
+    [view addItem:[NSMenuItem separatorItem]];
+    NSMenuItem* fullscreen = [view addItemWithTitle:@"Enter Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"];
+    fullscreen.keyEquivalentModifierMask = cmd | NSEventModifierFlagControl;
+
+    NSMenu* tabs = section(@"Tab");
+    action(tabs, @"Previous Tab", previousTab, @"[", shift);
+    action(tabs, @"Next Tab", nextTab, @"]", shift);
+    [tabs addItem:[NSMenuItem separatorItem]];
+    action(tabs, @"Rename Tab…", paneMenuRenameTab, @"", 0);
+    addDecorationMenus(tabs, target);
+    [tabs addItem:[NSMenuItem separatorItem]];
+    action(tabs, @"Close Tab", paneMenuCloseTab, @"", 0);
+
+    NSMenu* panes = section(@"Pane");
+    action(panes, @"Split Right", paneMenuSplitRight, @"d", cmd);
+    action(panes, @"Split Down", paneMenuSplitDown, @"d", shift);
+    [panes addItem:[NSMenuItem separatorItem]];
+    action(panes, @"Previous Pane", previousPane, @"[", shift | NSEventModifierFlagOption);
+    action(panes, @"Next Pane", nextPane, @"]", shift | NSEventModifierFlagOption);
+    [panes addItem:[NSMenuItem separatorItem]];
+    action(panes, @"Close Pane", paneMenuClosePane, @"w", option);
+
+    NSMenu* window = section(@"Window");
+    [window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    [window addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
+    [window addItem:[NSMenuItem separatorItem]];
+    [window addItemWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:) keyEquivalent:@""];
+    NSApp.windowsMenu = window;
     [target release];
 }
 
@@ -1604,10 +1684,60 @@ namespace {
 
 @end
 
+// macOS can clear keyWindow while the menu is tracking. Panels are
+// excluded from orderedWindows, so do not fall through to the terminal.
+static NSWindow* menuWindow() {
+    if (NSApp.keyWindow) {
+        return NSApp.keyWindow;
+    }
+    for (NSWindow* window in NSApp.windows) {
+        if (window.visible && [window isKindOfClass:NSPanel.class] && window.canBecomeKeyWindow) {
+            return window;
+        }
+    }
+    return NSApp.mainWindow;
+}
+
 @implementation PaneMenuActionTarget
 
 - (void)activate:(id)sender {
-    owner->paneMenuAction((int)([sender tag]), tabIndex);
+    const int tag = (int)[sender tag];
+    NSWindow* key = menuWindow();
+    if (tag == closeCurrent && key != owner->nativeWindow()) {
+        [key performClose:sender];
+        return;
+    }
+    if ((tag == copyText || tag == pasteText) &&
+        (key != owner->nativeWindow() || [key.firstResponder isKindOfClass:NSText.class])) {
+        [NSApp sendAction:tag == copyText ? @selector(copy:) : @selector(paste:) to:nil from:sender];
+        return;
+    }
+    owner->paneMenuAction(tag, tabIndex);
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem*)item {
+    if (tabIndex != (size_t)(-1)) {
+        return item.enabled;
+    }
+    SessionSet* sessions = owner->composer.sessions;
+    const NSInteger tag = item.tag;
+    if (tag == paneMenuSettings || tag == paneMenuEditConfig || tag == closeCurrent) {
+        return YES;
+    }
+    NSWindow* key = menuWindow();
+    if (key && key != owner->nativeWindow() && tag != copyText && tag != pasteText) {
+        return NO;
+    }
+    if (!sessions) {
+        return NO;
+    }
+    if (tag == previousTab || tag == nextTab) {
+        return sessions->count() > 1;
+    }
+    if (tag == previousPane || tag == nextPane || tag == paneMenuClosePane) {
+        return sessions->visiblePaneCount() > 1;
+    }
+    return YES;
 }
 
 @end

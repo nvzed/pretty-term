@@ -16,6 +16,7 @@
 #include <std/mem/obj_pool.h>
 
 #include <plt/window.h>
+#include <plt/platform_cocoa.h>
 #include <plt/platform.h>
 
 #define Point MacLegacyPoint
@@ -173,7 +174,7 @@ namespace {
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
-        NSApp.mainMenu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+        NSApp.mainMenu = plt::cocoaBuildMainMenu(@"Pretty");
         ObjPool::Ref pool = ObjPool::fromMemory();
         Composer& composer = *pool->make<Composer>(pool.mutPtr());
         Options* const options = pool->make<Options>();
@@ -189,6 +190,14 @@ int main() {
         assert([window makeFirstResponder:content]);
         createCsdTabsUi(*pool, composer);
         publishTabs(composer);
+        NSArray* titles = @[@"File", @"Edit", @"View", @"Tab", @"Pane", @"Window"];
+        for (NSUInteger i = 0; i < titles.count; ++i) {
+            assert([[NSApp.mainMenu itemAtIndex:i + 1].title isEqual:titles[i]]);
+        }
+        NSMenu* tabMenu = [NSApp.mainMenu itemWithTitle:@"Tab"].submenu;
+        assert(![tabMenu itemWithTitle:@"Settings…"] && ![tabMenu itemWithTitle:@"Split Down"]);
+        assert([[NSApp.mainMenu itemWithTitle:@"Pane"].submenu itemWithTitle:@"Split Down"]);
+        assert([[NSApp.mainMenu itemWithTitle:@"File"].submenu itemWithTitle:@"New Tab"]);
         assert(composer.tabStripThickness > 0);
         NSView* const strip = content.subviews.lastObject;
         assert(strip != nil);
@@ -307,8 +316,10 @@ int main() {
         int argc = 3;
         composer.config->initialize(&argc, args);
         assert(composer.opts->backgroundOpacity == 81);
-        NSMenu* tabs = [NSApp.mainMenu itemWithTitle:@"Tab"].submenu;
-        activate([tabs itemWithTitle:@"Settings…"]);
+        NSMenu* app = NSApp.mainMenu.itemArray.firstObject.submenu;
+        assert([app itemWithTitle:@"Open Configuration File…"]);
+        assert([[app itemWithTitle:@"Settings…"].keyEquivalent isEqual:@","]);
+        activate([app itemWithTitle:@"Settings…"]);
         NSWindow* panel = nil;
         for (NSWindow* current in NSApp.windows) {
             if ([current.title isEqual:@"Settings"]) {
@@ -377,7 +388,17 @@ int main() {
         assert(composer.opts->backgroundOpacity == 81);
         assert(!composer.opts->automaticTheme);
         assert([[NSString stringWithContentsOfFile:configPath encoding:NSUTF8StringEncoding error:nullptr] isEqual:source]);
-        [panel close];
+        [panel makeKeyAndOrderFront:nil];
+        drainMainQueue();
+        activate([[NSApp.mainMenu itemWithTitle:@"File"].submenu itemWithTitle:@"Close"]);
+        NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:1];
+        while (panel.visible && deadline.timeIntervalSinceNow > 0) {
+            [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+        }
+        if (panel.visible) {
+            NSLog(@"Close failed, key %@, ordered %@", NSApp.keyWindow, NSApp.orderedWindows);
+        }
+        assert(!panel.visible);
         [NSFileManager.defaultManager removeItemAtPath:configPath error:nullptr];
         [NSFileManager.defaultManager removeItemAtPath:[configPath stringByAppendingString:@".ui.plist"] error:nullptr];
 
