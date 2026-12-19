@@ -5,6 +5,7 @@
  */
 
 #include <lib/shitty/options.h>
+#include <lib/shitty/configuration.h>
 #include <lib/shitty/session.h>
 #include <lib/vterm/listener.h>
 #include <lib/shitty/composer.h>
@@ -290,6 +291,56 @@ int main() {
         options->statusBar = false;
         publishTabs(composer);
         assert(composer.statusThickness == 0);
+
+        NSString* configPath = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        NSString* source = @"# preserve this comment\nbackgroundOpacity = 81\n";
+        assert([source writeToFile:configPath atomically:YES encoding:NSUTF8StringEncoding error:nullptr]);
+        composer.config = Config::create(composer);
+        char program[] = "pt";
+        char flag[] = "-config";
+        char* args[] = {program, flag, (char*)configPath.UTF8String, nullptr};
+        int argc = 3;
+        composer.config->initialize(&argc, args);
+        assert(composer.opts->backgroundOpacity == 81);
+        NSMenu* tabs = [NSApp.mainMenu itemWithTitle:@"Tab"].submenu;
+        activate([tabs itemWithTitle:@"Settings…"]);
+        NSWindow* panel = nil;
+        for (NSWindow* current in NSApp.windows) {
+            if ([current.title isEqual:@"Settings"]) {
+                panel = current;
+            }
+        }
+        assert(panel.visible);
+        NSTextField* opacity = nil;
+        NSButton* apply = nil;
+        NSButton* reset = nil;
+        for (NSView* view in panel.contentView.subviews) {
+            if ([view.identifier isEqual:@"backgroundOpacity"]) {
+                opacity = (NSTextField*)view;
+            }
+            if ([view isKindOfClass:NSButton.class]) {
+                NSButton* button = (NSButton*)view;
+                if ([button.title isEqual:@"Apply"]) apply = button;
+                if ([button.title isEqual:@"Reset to Config"]) reset = button;
+            }
+        }
+        assert(apply && reset && opacity.integerValue == 81);
+        opacity.stringValue = @"101";
+        [apply performClick:nil];
+        assert(composer.opts->backgroundOpacity == 81);
+        opacity.stringValue = @"55";
+        [apply performClick:nil];
+        drainMainQueue();
+        assert(composer.opts->backgroundOpacity == 55);
+        composer.config->reload();
+        assert(composer.opts->backgroundOpacity == 55);
+        [reset performClick:nil];
+        drainMainQueue();
+        assert(composer.opts->backgroundOpacity == 81);
+        assert([[NSString stringWithContentsOfFile:configPath encoding:NSUTF8StringEncoding error:nullptr] isEqual:source]);
+        [panel close];
+        [NSFileManager.defaultManager removeItemAtPath:configPath error:nullptr];
+        [NSFileManager.defaultManager removeItemAtPath:[configPath stringByAppendingString:@".ui.plist"] error:nullptr];
 
         [capturedMenu release];
         NSApp.mainMenu = nil;

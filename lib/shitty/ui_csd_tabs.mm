@@ -5,6 +5,7 @@
  */
 
 #include "ui_csd_tabs.h"
+#include "ui_preferences.h"
 
 #include "brand.h"
 #include "options.h"
@@ -936,6 +937,7 @@ namespace {
     constexpr int paneMenuCloseTab = 5;
     constexpr int paneMenuRenameTab = 6;
     constexpr int paneMenuSettings = 7;
+    constexpr int paneMenuEditConfig = 8;
 }
 
 void CsdTabsUi::paneMenuAction(int tag, size_t tabIndex) {
@@ -979,6 +981,9 @@ void CsdTabsUi::paneMenuAction(int tag, size_t tabIndex) {
             tabClosed(wanted);
             break;
         case paneMenuSettings:
+            showNativePreferences(composer);
+            break;
+        case paneMenuEditConfig:
             openConfigInEditor();
             break;
         case paneMenuRenameTab: {
@@ -1103,6 +1108,7 @@ void CsdTabsUi::installAppMenu() {
     addMenuItem(tabMenu, target, @"Split Down", paneMenuSplitDown, YES, @"d", NSEventModifierFlagCommand | NSEventModifierFlagShift);
     [tabMenu addItem:[NSMenuItem separatorItem]];
     addMenuItem(tabMenu, target, @"Settings\u2026", paneMenuSettings, YES, @",", NSEventModifierFlagCommand);
+    addMenuItem(tabMenu, target, @"Open Configuration File…", paneMenuEditConfig, YES, @"", 0);
     addMenuItem(tabMenu, target, @"Rename Tab\u2026", paneMenuRenameTab, YES, @"", 0);
     addDecorationMenus(tabMenu, target);
     addMenuItem(tabMenu, target, @"Close Pane", paneMenuClosePane, YES, @"w", NSEventModifierFlagCommand | NSEventModifierFlagOption);

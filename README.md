@@ -19,6 +19,34 @@ The same terminal is built with two user-facing brands. `st` is Shitty;
 code and differ only in their name, application identity, config and public
 environment names, help/version text, desktop entry, and icon.
 
+## macOS appearance
+
+Open **Tab → Settings** (Cmd-,) and click **Apply** to reload your changes.
+Only edited settings are stored, in a separate property list next to the
+configuration file (for example `pt.toml.ui.plist`). These override TOML,
+while command-line flags still take precedence. **Reset to Config** clears
+all native overrides. To use TOML alone, start with the example below.
+
+```toml
+automaticTheme = true
+lightScheme = "Builtin Tango Light"
+darkScheme = "Builtin Tango Dark"
+backgroundOpacity = 85
+backgroundBlur = true
+paneBorderColor = "#677387"
+activePaneColor = "#44A8FF"
+activePaneWidth = 2
+statusBar = true
+statusFormat = "{tab}   ·   {panes} panes   ·   {grid}   ·   {font}pt   ·   {title}"
+```
+
+Opacity ranges from 0 to 100 percent (default 100). Native blur uses
+macOS material when opacity is below 100. Focus outlines range from 0
+to 4 points (default 0). Blank color fields restore inherited colors.
+The grid in the status bar follows the focused pane. Fixed themes use
+`colorScheme` with `automaticTheme = false`. An explicit `-colorScheme`
+pins the theme even when automatic switching is enabled.
+
 ## Performance
 
 100MB catted through the GUI on an Apple-silicon MacBook, every terminal
@@ -131,9 +159,10 @@ equalized setup from inside every terminal before measuring anything.
   in its right-click menu or the Tab app menu) and type; clearing the
   name hands the label back to the shell's title. The Tab menu in the
   menu bar carries New Tab, both splits, rename and close actions, plus
-  Settings (Cmd-,), which creates the brand's config file under
-  $XDG_CONFIG_HOME or $HOME/.config if needed and opens it in the OS's
-  default editor; edits apply on the next config reload (SIGUSR1).
+  Settings (Cmd-,) on macOS. **Open Configuration File** still opens the
+  TOML in your editor. Send SIGUSR1 to reload manual edits.
+- **Tab Icon** and **Color Label** in the Tab menu or a tab's context
+  menu decorate a tab independently of the shell title until it closes.
 - The tab strip can move off the title bar: `-tabPosition` (or
   `tabPosition = "left"` in TOML) takes `top` (the native title bar),
   `bottom`, `left` or `right`. The in-window edges reserve their own

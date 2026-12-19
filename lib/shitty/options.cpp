@@ -17,6 +17,9 @@
 #include "options.h"
 
 #include "toml.h"
+#if defined(__APPLE__)
+    #include "ui_preferences.h"
+#endif
 #include "brand.h"
 #include "darts.h"
 #include "terminal_colors.h"
@@ -743,6 +746,9 @@ void OptionsParser::loadConfigFile() {
     }
     configPath = pool.intern(StringView(path));
     loadConfigFrom(StringView(path), required, 0);
+#if defined(__APPLE__)
+    loadNativePreferences(configPath, pool, configFile);
+#endif
 }
 
 namespace {
