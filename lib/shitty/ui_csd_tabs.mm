@@ -331,6 +331,16 @@ CsdTabsUi::CsdTabsUi(Composer& composer_)
     composer.sessionsChangedListeners.pushBack(&sessionsChanged);
     // A reload may change the terminal colors or the seam's lip.
     composer.configChangedListeners.pushBack(&configChanged);
+    // Resolve system appearance before the first font pack and grid.
+    // A later reload would resize the window to its temporary startup grid.
+    if (NSWindow* window = nativeWindow()) {
+        auto* observer = [[TerminalAppearanceObserver alloc] initWithFrame:NSZeroRect];
+        observer->composer = &composer;
+        [window.contentView addSubview:observer];
+        [observer viewDidChangeEffectiveAppearance];
+        [observer release];
+    }
+    composer.setTabStrip(TabPosition::Top, 0);
     installAppMenu();
 }
 
@@ -544,11 +554,6 @@ void CsdTabsUi::apply() {
         contextMenuAssociated = true;
         objc_setAssociatedObject(window.contentView, &csdContextMenuOwnerKey, (id)(this), OBJC_ASSOCIATION_ASSIGN);
         installContextMenuHook();
-        auto* observer = [[TerminalAppearanceObserver alloc] initWithFrame:NSZeroRect];
-        observer->composer = &composer;
-        [window.contentView addSubview:observer];
-        [observer viewDidChangeEffectiveAppearance];
-        [observer release];
     }
     applyWindowAppearance(window);
     if (labels && composer.opts->tabPosition != TabPosition::Top) {
@@ -1900,5 +1905,7 @@ void CsdTabsUi::installContextMenuHook() {
 }
 
 void createCsdTabsUi(ObjPool& owner, Composer& composer) {
-    owner.make<CsdTabsUi>(composer);
+    if (composer.window && composer.window->renderContext().backend == plt::RenderBackend::Cocoa) {
+        owner.make<CsdTabsUi>(composer);
+    }
 }

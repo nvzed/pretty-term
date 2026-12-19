@@ -5,6 +5,7 @@
  */
 
 #include <lib/shitty/options.h>
+#include <lib/shitty/terminal_colors.h>
 #include <lib/shitty/configuration.h>
 #include <lib/shitty/session.h>
 #include <lib/vterm/listener.h>
@@ -314,12 +315,20 @@ int main() {
         NSTextField* opacity = nil;
         NSButton* apply = nil;
         NSButton* reset = nil;
+        NSSearchField* search = nil;
+        NSTableView* table = nil;
+        NSButton* choose = nil;
+        NSPopUpButton* role = nil;
         for (NSView* view in panel.contentView.subviews) {
+            if ([view isKindOfClass:NSSearchField.class]) search = (NSSearchField*)view;
+            if ([view isKindOfClass:NSScrollView.class]) table = (NSTableView*)[(NSScrollView*)view documentView];
+            if ([view.identifier isEqual:@"themeRole"]) role = (NSPopUpButton*)view;
             if ([view.identifier isEqual:@"backgroundOpacity"]) {
                 opacity = (NSTextField*)view;
             }
             if ([view isKindOfClass:NSButton.class]) {
                 NSButton* button = (NSButton*)view;
+                if ([button.title isEqual:@"Use Selected Theme"]) choose = button;
                 if ([button.title isEqual:@"Apply"]) apply = button;
                 if ([button.title isEqual:@"Reset to Config"]) reset = button;
             }
@@ -334,9 +343,35 @@ int main() {
         assert(composer.opts->backgroundOpacity == 55);
         composer.config->reload();
         assert(composer.opts->backgroundOpacity == 55);
+        assert(search && choose && role && table.numberOfRows > 1700);
+        auto filter = [&](NSString* query) {
+            search.stringValue = query;
+            [search.delegate controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:search]];
+        };
+        filter(@"no-such-theme-7613");
+        assert(table.numberOfRows == 0);
+        filter(@"builtin tango light");
+        assert(table.numberOfRows == 1);
+        [choose performClick:nil];
+        [apply performClick:nil];
+        drainMainQueue();
+        assert(composer.opts->colorScheme == StringView(u8"Builtin Tango Light"));
+        assert(composer.opts->vt.bg == TerminalColorScheme::find(composer.opts->colorScheme)->backgroundColor());
+        [role selectItemAtIndex:2];
+        [role sendAction:role.action to:role.target];
+        filter(@"classic");
+        [choose performClick:nil];
+        [apply performClick:nil];
+        drainMainQueue();
+        assert(composer.opts->automaticTheme);
+        assert(composer.opts->darkScheme == StringView(u8"classic"));
+        observer.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        drainMainQueue();
+        assert(composer.opts->vt.bg == TerminalColorScheme::find(StringView(u8"classic"))->backgroundColor());
         [reset performClick:nil];
         drainMainQueue();
         assert(composer.opts->backgroundOpacity == 81);
+        assert(!composer.opts->automaticTheme);
         assert([[NSString stringWithContentsOfFile:configPath encoding:NSUTF8StringEncoding error:nullptr] isEqual:source]);
         [panel close];
         [NSFileManager.defaultManager removeItemAtPath:configPath error:nullptr];

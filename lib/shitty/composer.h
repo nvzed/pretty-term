@@ -81,6 +81,7 @@ struct Composer {
     // strip on one edge. The reservation is in points; resizeWindow
     // converts it to framebuffer pixels at the live content scale, so a
     // display change needs no further say-so from the chrome.
+    void updateChromeInsets();
     void setTabStrip(TabPosition position, u16 thicknessPoints);
     // The status bar's height in points, or zero when it is off. The one
     // place the 23 lives, so the strip reservation and the chrome agree.

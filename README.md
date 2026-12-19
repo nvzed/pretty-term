@@ -22,6 +22,11 @@ environment names, help/version text, desktop entry, and icon.
 ## macOS appearance
 
 Open **Tab → Settings** (Cmd-,) and click **Apply** to reload your changes.
+To preview a theme, choose **Fixed theme**, **Light theme** or **Dark theme**
+and search the catalog. Double-click a row or click **Use Selected Theme**.
+You can set both light and dark choices before clicking **Apply**. Selecting
+a fixed theme disables automatic switching.
+
 Only edited settings are stored, in a separate property list next to the
 configuration file (for example `pt.toml.ui.plist`). These override TOML,
 while command-line flags still take precedence. **Reset to Config** clears

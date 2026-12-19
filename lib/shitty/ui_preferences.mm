@@ -3,6 +3,7 @@
 #include "composer.h"
 #include "configuration.h"
 #include "options.h"
+#include "terminal_colors.h"
 
 #include <std/lib/buffer.h>
 #include <std/mem/obj_pool.h>
@@ -37,6 +38,9 @@ namespace {
             return [NSString stringWithFormat:@"#%02X%02X%02X", c.red, c.green, c.blue];
         };
         return @{
+            @"colorScheme": string(o.colorScheme),
+            @"lightScheme": string(o.lightScheme),
+            @"darkScheme": string(o.darkScheme),
             @"tabPosition": positions()[(int)o.tabPosition],
             @"fontsize": @((int)o.fontsize).stringValue,
             @"automaticTheme": o.automaticTheme ? @"true" : @"false",
@@ -55,6 +59,9 @@ namespace {
     static bool valid(NSString* key, NSString* value) {
         if (![value isKindOfClass:NSString.class]) {
             return false;
+        }
+        if ([key isEqual:@"colorScheme"] || [key isEqual:@"lightScheme"] || [key isEqual:@"darkScheme"]) {
+            return TerminalColorScheme::find(StringView(value.UTF8String)) != nullptr;
         }
         if ([key isEqual:@"statusFormat"]) {
             return value.length <= 512;
@@ -90,21 +97,136 @@ void loadNativePreferences(StringView path, ObjPool& pool, SymbolMap<StringView>
     }
 }
 
-@interface TerminalSettings: NSWindowController {
+@interface ThemePreview: NSView {
+  @public
+    const TerminalColorScheme* scheme;
+}
+@end
+
+@implementation ThemePreview
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    if (!scheme) {
+        [NSColor.controlBackgroundColor setFill];
+        NSRectFill(self.bounds);
+        [@"No matching themes" drawAtPoint:NSMakePoint(12, 38)
+            withAttributes:@{NSForegroundColorAttributeName:NSColor.secondaryLabelColor}];
+        return;
+    }
+    auto rgb = [](const u8* c) {
+        return [NSColor colorWithSRGBRed:c[0] / 255.0 green:c[1] / 255.0 blue:c[2] / 255.0 alpha:1];
+    };
+    [rgb(scheme->background) setFill];
+    NSRectFill(self.bounds);
+    NSFont* font = [NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightRegular];
+    [@"~/project  $ git status" drawAtPoint:NSMakePoint(12, 63)
+        withAttributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:rgb(scheme->foreground)}];
+    [@"✓ Working tree clean" drawAtPoint:NSMakePoint(12, 42)
+        withAttributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:rgb(scheme->ansi[2])}];
+    for (int i = 0; i < 16; ++i) {
+        [rgb(scheme->ansi[i]) setFill];
+        NSRectFill(NSMakeRect(12 + i * 18, 12, 17, 18));
+    }
+}
+@end
+
+@interface TerminalSettings: NSWindowController <NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate> {
   @public
     Composer* composer;
     NSMutableDictionary* fields;
     NSDictionary* original;
     NSTextField* feedback;
+    NSSearchField* search;
+    NSTableView* table;
+    NSPopUpButton* role;
+    ThemePreview* preview;
+    NSArray* catalog;
+    NSArray* matches;
+    NSMutableDictionary* choices;
 }
 - (void)populate;
 @end
 
 @implementation TerminalSettings
 - (void)dealloc {
+    [choices release];
+    [catalog release];
+    [matches release];
     [fields release];
     [original release];
     [super dealloc];
+}
+
+- (NSString*)themeKey {
+    return @[@"colorScheme", @"lightScheme", @"darkScheme"][role.indexOfSelectedItem];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView*)view {
+    (void)view;
+    return matches.count;
+}
+
+- (id)tableView:(NSTableView*)view objectValueForTableColumn:(NSTableColumn*)column row:(NSInteger)row {
+    (void)view;
+    (void)column;
+    return matches[row];
+}
+
+- (void)tableViewSelectionDidChange:(NSNotification*)notification {
+    (void)notification;
+    [self updatePreview];
+}
+
+- (void)updatePreview {
+    if (!preview) {
+        return;
+    }
+    NSInteger row = table.selectedRow;
+    preview->scheme = row < 0 || (NSUInteger)row >= matches.count ? nullptr
+        : TerminalColorScheme::find(StringView([(NSString*)matches[row] UTF8String]));
+    preview.needsDisplay = YES;
+}
+
+- (void)filter {
+    NSString* query = search.stringValue;
+    [matches release];
+    matches = query.length ? [[catalog filteredArrayUsingPredicate:
+        [NSPredicate predicateWithFormat:@"SELF CONTAINS[cd] %@", query]] retain] : [catalog retain];
+    [table reloadData];
+    if (matches.count) {
+        NSString* key = [self themeKey];
+        NSUInteger index = [matches indexOfObject:choices[key] ?: original[key]];
+        if (index == NSNotFound) index = 0;
+        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
+        [table scrollRowToVisible:index];
+    } else {
+        [table deselectAll:nil];
+    }
+    [self updatePreview];
+}
+
+- (void)controlTextDidChange:(NSNotification*)notification {
+    (void)notification;
+    [self filter];
+}
+
+- (void)changeRole:(id)sender {
+    (void)sender;
+    search.stringValue = @"";
+    [self filter];
+}
+
+- (void)chooseTheme:(id)sender {
+    (void)sender;
+    if (table.selectedRow < 0 || !preview->scheme) {
+        NSBeep();
+        return;
+    }
+    NSString* key = [self themeKey];
+    choices[key] = matches[table.selectedRow];
+    NSButton* automatic = fields[@"automaticTheme"];
+    automatic.state = role.indexOfSelectedItem ? NSControlStateValueOn : NSControlStateValueOff;
+    feedback.stringValue = [NSString stringWithFormat:@"%@ • %@ — click Apply to save", role.titleOfSelectedItem, choices[key]];
 }
 
 - (void)populate {
@@ -121,6 +243,9 @@ void loadNativePreferences(StringView path, ObjPool& pool, SymbolMap<StringView>
             control.stringValue = value;
         }
     }
+    [choices removeAllObjects];
+    [role selectItemAtIndex:composer->opts->automaticTheme ? (composer->darkAppearance ? 2 : 1) : 0];
+    [self changeRole:nil];
     feedback.stringValue = @"Command-line options take precedence.";
 }
 
@@ -140,6 +265,7 @@ void loadNativePreferences(StringView path, ObjPool& pool, SymbolMap<StringView>
         saved = [NSMutableDictionary dictionary];
     }
     if (sender.tag != 1) {
+        [saved addEntriesFromDictionary:choices];
         for (NSString* key in fields) {
             NSControl* control = fields[key];
             NSString* value;
@@ -184,7 +310,7 @@ void loadNativePreferences(StringView path, ObjPool& pool, SymbolMap<StringView>
 void showNativePreferences(Composer& composer) {
     static TerminalSettings* controller = nil;
     if (!controller) {
-        NSPanel* panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 510, 490)
+        NSPanel* panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 855, 490)
             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
         panel.title = @"Settings";
         panel.releasedWhenClosed = NO;
@@ -193,6 +319,50 @@ void showNativePreferences(Composer& composer) {
         [panel release];
         controller->fields = [[NSMutableDictionary alloc] init];
         NSView* content = panel.contentView;
+        NSMutableArray* names = [NSMutableArray array];
+        auto collect = [&](const TerminalColorScheme* schemes, size_t count) {
+            for (size_t i = 0; i < count; ++i) {
+                [names addObject:[NSString stringWithUTF8String:schemes[i].name]];
+            }
+        };
+        collect(TerminalColorScheme::builtins(), TerminalColorScheme::builtinCount());
+        collect(TerminalColorScheme::all(), TerminalColorScheme::count());
+        controller->catalog = [names copy];
+        controller->choices = [[NSMutableDictionary alloc] init];
+        NSPopUpButton* role = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(508, 438, 324, 26) pullsDown:NO] autorelease];
+        [role addItemsWithTitles:@[@"Fixed theme", @"Light theme", @"Dark theme"]];
+        role.target = controller;
+        role.action = @selector(changeRole:);
+        role.identifier = @"themeRole";
+        [content addSubview:role];
+        controller->role = role;
+        NSSearchField* search = [[[NSSearchField alloc] initWithFrame:NSMakeRect(510, 403, 320, 26)] autorelease];
+        search.placeholderString = [NSString stringWithFormat:@"Search %lu themes", (unsigned long)names.count];
+        search.delegate = controller;
+        [content addSubview:search];
+        controller->search = search;
+        NSScrollView* scroll = [[[NSScrollView alloc] initWithFrame:NSMakeRect(510, 165, 320, 228)] autorelease];
+        scroll.hasVerticalScroller = YES;
+        scroll.borderType = NSBezelBorder;
+        NSTableView* table = [[[NSTableView alloc] initWithFrame:scroll.contentView.bounds] autorelease];
+        NSTableColumn* column = [[[NSTableColumn alloc] initWithIdentifier:@"Theme"] autorelease];
+        column.width = 297;
+        [table addTableColumn:column];
+        table.headerView = nil;
+        table.rowHeight = 23;
+        table.dataSource = controller;
+        table.delegate = controller;
+        table.target = controller;
+        table.doubleAction = @selector(chooseTheme:);
+        [table setAccessibilityLabel:@"Themes"];
+        scroll.documentView = table;
+        [content addSubview:scroll];
+        controller->table = table;
+        controller->preview = [[[ThemePreview alloc] initWithFrame:NSMakeRect(510, 63, 320, 92)] autorelease];
+        [content addSubview:controller->preview];
+        NSButton* choose = [NSButton buttonWithTitle:@"Use Selected Theme" target:controller action:@selector(chooseTheme:)];
+        choose.frame = NSMakeRect(507, 14, 326, 32);
+        [content addSubview:choose];
         CGFloat y = 438;
         auto row = [&](NSString* key, NSString* title, NSControl* control) {
             NSTextField* label = [NSTextField labelWithString:title];

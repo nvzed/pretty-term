@@ -44,6 +44,27 @@ boldColors = false
 # source override the scheme.
 # colorScheme = "3024 Night"
 
+# CLI: -automaticTheme — Follow the macOS light or dark appearance.
+# automaticTheme = true
+# CLI: -lightScheme NAME — Choose the light appearance scheme.
+# lightScheme = "Builtin Tango Light"
+# CLI: -darkScheme NAME — Choose the dark appearance scheme.
+# darkScheme = "Builtin Tango Dark"
+# CLI: -backgroundOpacity PERCENT — Set macOS background opacity from 0 to 100.
+# backgroundOpacity = 85
+# CLI: -backgroundBlur — Use native macOS blur behind a translucent background.
+# backgroundBlur = true
+# CLI: -paneBorderColor RGB — Set the idle divider color.
+# paneBorderColor = "#677387"
+# CLI: -activePaneColor RGB — Set the focused divider and outline color.
+# activePaneColor = "#44A8FF"
+# CLI: -activePaneWidth POINTS — Outline the focused macOS pane with 0 to 4 points.
+# activePaneWidth = 2
+# CLI: -statusBar — Reserve a macOS status bar below the grid.
+# statusBar = true
+# CLI: -statusFormat TEXT — Arrange status fields and literal text.
+# statusFormat = "{tab}   ·   {panes} panes   ·   {grid}   ·   {font}pt   ·   {title}"
+
 # CLI: -cr COLOR — Set the cursor RGB color; omit the key to use the foreground color.
 cr = "#88c0d0"
 

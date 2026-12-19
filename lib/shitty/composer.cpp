@@ -187,9 +187,21 @@ void ComposerVtHost::requestResizeCells(u32 columns, u32 rows) {
 }
 
 u16 Composer::statusBarThickness() const {
-    // 23 points: the mono-digitis 11pt label plus the padding the chrome
-    // gives it. Zero when the bar is off.
+    // 23 points: the monospaced-digit 11pt label plus the padding the
+    // chrome gives it. Zero when the bar is off.
     return opts != nullptr && opts->statusBar ? 23 : 0;
+}
+
+void Composer::updateChromeInsets() {
+    // The strip reservation is kept in points by the chrome; pixels are
+    // derived here, at the scale the next grid is computed with. Top
+    // reserves nothing: the native title bar sits outside the content.
+    const u16 stripPixels = tabStripThickness != 0 ? (u16)(tabStripThickness * contentScale + 0.5f) : 0;
+    layout.insetLeft = tabStripPosition == TabPosition::Left ? stripPixels : 0;
+    layout.insetRight = tabStripPosition == TabPosition::Right ? stripPixels : 0;
+    layout.insetBottom = tabStripPosition == TabPosition::Bottom ? stripPixels : 0;
+    layout.insetBottom += (u16)(statusThickness * contentScale + 0.5f);
+    layout.insetTop = 0;
 }
 
 void Composer::setTabStrip(TabPosition position, u16 thicknessPoints) {
@@ -200,6 +212,7 @@ void Composer::setTabStrip(TabPosition position, u16 thicknessPoints) {
     statusThickness = status;
     tabStripPosition = position;
     tabStripThickness = thicknessPoints;
+    updateChromeInsets();
     if (layout.pixelWidth != 0 && layout.pixelHeight != 0) {
         resizeWindow(layout.pixelWidth, layout.pixelHeight);
         if (window && geometry.cellPixelWidth && geometry.cellPixelHeight) {
@@ -219,15 +232,7 @@ VtGridSize ComposerVtHost::gridSize(u32 width, u32 height) {
 void Composer::resizeWindow(u32 width, u32 height) {
     width = min(width, (u32)(UINT16_MAX));
     height = min(height, (u32)(UINT16_MAX));
-    // The strip reservation is kept in points by the chrome; pixels are
-    // derived here, at the scale the next grid is computed with. Top
-    // reserves nothing: the native title bar sits outside the content.
-    const u16 stripPixels = tabStripThickness != 0 ? (u16)(tabStripThickness * contentScale + 0.5f) : 0;
-    layout.insetLeft = tabStripPosition == TabPosition::Left ? stripPixels : 0;
-    layout.insetRight = tabStripPosition == TabPosition::Right ? stripPixels : 0;
-    layout.insetBottom = tabStripPosition == TabPosition::Bottom ? stripPixels : 0;
-    layout.insetBottom += (u16)(statusThickness * contentScale + 0.5f);
-    layout.insetTop = 0;
+    updateChromeInsets();
     const VtGridSize grid = layout.gridSize(width, height, geometry.cellPixelWidth, geometry.cellPixelHeight);
     const bool moved = layout.resize(width, height, grid.columns * geometry.cellPixelWidth, grid.rows * geometry.cellPixelHeight);
     const bool resized = geometry.resizeCells(grid.columns, grid.rows, host);
@@ -315,6 +320,7 @@ void Composer::setContentScale(float scale) {
         return;
     }
     contentScale = scale;
+    updateChromeInsets();
     layout.borderPixels = scaledBorder(opts->border, contentScale);
     for (IntrusiveNode* node = contentScaleChangedListeners.mutFront(); node != contentScaleChangedListeners.mutEnd();) {
         Listener* const listener = static_cast<Listener*>(node);
