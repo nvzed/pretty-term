@@ -72,6 +72,13 @@ struct SessionSet {
     // press on a separator) and report whether that pane offers a
     // menu - its application has not taken the mouse. visibleIndex
     // receives the pane's visible index (see visiblePane()).
+    //
+    // Focus moves only for a menu that will actually be offered: a pane
+    // that took the mouse, or one collapsed out of the visible set, keeps
+    // the tab's focus where it was. Callers that treat a modifier as
+    // "not a menu" (Shift for the selection gesture) must still let the
+    // press focus the pane under the point, which pointerButton() does
+    // before this is called.
     virtual bool prepareContextMenu(int pixelX, int pixelY, int& visibleIndex) = 0;
     // Split the focused pane of the active tab, tmux-style. A vertical
     // split divides side by side, a horizontal one stacks. The new pane

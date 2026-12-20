@@ -1583,11 +1583,7 @@ bool SessionSetImpl::pointerButton(const plt::PointerButtonInput& input) {
     pointerY_ = input.pixelY;
     Tab& tab = activeTab();
     int target = -1;
-    // Shift+right-click is the selection gesture, which the terminal owns
-    // wherever it lands: focusing the pane under the pointer would move
-    // the selection anchor out from under the user.
-    const bool selectionGesture = (input.modifiers & plt::InputShift) != 0 && input.button == plt::PointerButton::Secondary;
-    if (input.pressed && !selectionGesture) {
+    if (input.pressed) {
         target = paneAtPixel(tab, input.pixelX, input.pixelY);
         if (target >= 0 && (size_t)(target) != tab.activePane) {
             // A press in a sibling pane focuses it before the press is
