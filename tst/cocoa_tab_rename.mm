@@ -334,6 +334,22 @@ int main() {
         drainMainQueue();
         checkTitleBounds();
         sessions.tabCount = 2;
+        const bool direct = [window standardWindowButton:NSWindowZoomButton].superview == content.superview;
+        auto checkCaption = [&](bool topTabs) {
+            NSView* frame = content.superview;
+            NSTextField* caption = (NSTextField*)findView(frame, NSClassFromString(@"TerminalWindowTitle"));
+            assert((window.titleVisibility == NSWindowTitleHidden) == (direct || topTabs));
+            if (!direct || topTabs) {
+                assert(!caption);
+                return;
+            }
+            assert(caption && [caption.stringValue isEqualToString:window.title]);
+            assert(NSWidth(caption.frame) > 0 && NSHeight(caption.frame) > 0);
+            assert(!NSIntersectsRect(caption.frame, content.frame));
+            assert(NSMinX(caption.frame) > NSMaxX([window standardWindowButton:NSWindowZoomButton].frame));
+            assert([caption hitTest:NSZeroPoint] == nil);
+        };
+        window.title = @"[3/3] zsh";
         TabPosition edges[] = {TabPosition::Top, TabPosition::Bottom, TabPosition::Right,
                                TabPosition::Left, TabPosition::Top, TabPosition::Bottom};
         for (auto edge : edges) {
@@ -351,7 +367,7 @@ int main() {
             assert(pixels.pixelsWide > 0 && pixels.pixelsHigh > 0);
             assert([pixels colorAtX:pixels.pixelsWide / 2 y:pixels.pixelsHigh / 2].alphaComponent == 1);
             assert(window.backgroundColor.alphaComponent == 0);
-            assert((window.titleVisibility == NSWindowTitleVisible) == (edge != TabPosition::Top));
+            checkCaption(edge == TabPosition::Top);
         }
         // A crowded strip must still select a tab, even when the
         // entire cell is narrower than the usual close button.
@@ -381,6 +397,13 @@ int main() {
         publishTabs(composer);
         assert(window.backgroundColor.alphaComponent == 1);
         assert(titleBacking() == nil);
+        window.title = @"zsh";
+        publishTabs(composer);
+        checkCaption(false);
+        [window setContentSize:NSMakeSize(420, 280)];
+        window.title = [@"long shell title " stringByPaddingToLength:250 withString:@"x" startingAtIndex:0];
+        publishTabs(composer);
+        checkCaption(false);
 
         sessions.panes = 2;
         options->activePaneWidth = 2;

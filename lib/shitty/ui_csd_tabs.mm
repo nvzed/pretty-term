@@ -146,6 +146,11 @@ namespace {
 }
 @end
 
+// Some AppKit layouts put the window title at the frame origin, under
+// the traffic lights. Keep NSWindow.title for Mission Control and menus.
+@interface TerminalWindowTitle: NSTextField
+@end
+
 // The gap between the traffic lights and the first tab: paints its
 // share of the seam over the native material. It is a view of
 // its own because AppKit decides where the title bar drags the window
@@ -660,7 +665,6 @@ void CsdTabsUi::removeTitlebar() {
         [seam release];
         seam = nil;
         if (NSWindow* const window = nativeWindow()) {
-            window.titleVisibility = NSWindowTitleVisible;
             if (@available(macOS 11.0, *)) {
                 window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleAutomatic;
             }
@@ -854,7 +858,6 @@ void CsdTabsUi::applyTitlebar(NSWindow* window) {
         // buttons stay on top.
         [titlebar addSubview:seam positioned:NSWindowBelow relativeTo:buttons];
         [titlebar addSubview:bar positioned:NSWindowBelow relativeTo:buttons];
-        window.titleVisibility = NSWindowTitleHidden;
         // AppKit keeps drawing the native title bar. Our views overlay
         // only the tabs and their seam; hiding the window title does
         // not replace the material or change the frame's transparency.
@@ -1318,10 +1321,12 @@ void CsdTabsUi::applyWindowAppearance(NSWindow* window) {
     // AppKit title-bar container whose bounds may include the content.
     NSView* frame = content.superview;
     TerminalTitleBackground* backing = nil;
+    TerminalWindowTitle* caption = nil;
     for (NSView* child in frame.subviews) {
         if ([child isKindOfClass:TerminalTitleBackground.class]) {
             backing = (TerminalTitleBackground*)child;
-            break;
+        } else if ([child isKindOfClass:TerminalWindowTitle.class]) {
+            caption = (TerminalWindowTitle*)child;
         }
     }
     const NSRect bounds = frame.bounds;
@@ -1345,6 +1350,43 @@ void CsdTabsUi::applyWindowAppearance(NSWindow* window) {
         }
     } else {
         [backing removeFromSuperview];
+    }
+    // Only replace AppKit's title when the buttons live directly in the
+    // window frame. A dedicated native titlebar handles its own spacing.
+    NSButton* zoom = [window standardWindowButton:NSWindowZoomButton];
+    const bool direct = frame && zoom && zoom.superview == frame;
+    const bool topTabs = labels && composer.opts->tabPosition == TabPosition::Top;
+    const auto visibility = direct || topTabs ? NSWindowTitleHidden : NSWindowTitleVisible;
+    if (window.titleVisibility != visibility) {
+        window.titleVisibility = visibility;
+    }
+    if (direct && !topTabs && height > 0) {
+        if (!caption) {
+            caption = [TerminalWindowTitle labelWithString:@""];
+            caption.font = [NSFont titleBarFontOfSize:0];
+            caption.alignment = NSTextAlignmentCenter;
+            caption.lineBreakMode = NSLineBreakByTruncatingTail;
+            caption.maximumNumberOfLines = 1;
+            caption.autoresizingMask = NSViewWidthSizable | (frame.isFlipped ? NSViewMaxYMargin : NSViewMinYMargin);
+            [frame addSubview:caption positioned:NSWindowBelow relativeTo:zoom];
+        }
+        caption.textColor = csdColor(composer.opts->vt.fg, 1.0);
+        if (![caption.stringValue isEqualToString:window.title]) {
+            caption.stringValue = window.title;
+        }
+        CGFloat inset = 0;
+        const NSWindowButton controls[] = {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton};
+        for (auto control : controls) {
+            NSButton* button = [window standardWindowButton:control];
+            if (button) {
+                inset = MAX(inset, NSMaxX([button convertRect:button.bounds toView:frame]) + 12);
+            }
+        }
+        const CGFloat h = MIN(height, caption.intrinsicContentSize.height);
+        const CGFloat y = (frame.isFlipped ? NSMinY(bounds) : top) + floor((height - h) / 2);
+        caption.frame = NSMakeRect(inset, y, MAX(0, NSWidth(bounds) - 2 * inset), h);
+    } else {
+        [caption removeFromSuperview];
     }
     if (windowBackgroundCached && lastWindowBackground == bg && translucent == transparent) {
         return;
@@ -1919,6 +1961,16 @@ static NSWindow* menuWindow() {
     owner->endRename(true);
 }
 
+@end
+
+@implementation TerminalWindowTitle
+- (BOOL)mouseDownCanMoveWindow {
+    return YES;
+}
+- (NSView*)hitTest:(NSPoint)point {
+    (void)point;
+    return nil;
+}
 @end
 
 @implementation TerminalTitleBackground
