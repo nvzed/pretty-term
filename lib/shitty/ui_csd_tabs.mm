@@ -441,6 +441,13 @@ void CsdTabsUi::updateStatus(NSView* content) {
         status.autoresizingMask = NSViewWidthSizable | (content.isFlipped ? NSViewMinYMargin : NSViewMaxYMargin);
         [content addSubview:status];
     }
+    // apply() is dispatched, so it can run before the session set exists
+    // (startup, or a renderer replaced before the first tab). An empty bar
+    // is better than dereferencing nullptr there.
+    if (composer.sessions == nullptr) {
+        status.stringValue = @"";
+        return;
+    }
     const Options& opts = *composer.opts;
     const CGFloat side = composer.tabStripThickness;
     const CGFloat bottom = composer.tabStripPosition == TabPosition::Bottom ? side : 0;

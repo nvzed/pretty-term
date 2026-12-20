@@ -328,8 +328,19 @@ void Composer::setOptions(const Options* options) {
     vtConfig.config = &options->vt;
     layout.borderPixels = scaledBorder(options->border, contentScale);
     // A reload can flip statusBar without touching the tab strip, so the
-    // reservation is derived here too rather than only in setTabStrip().
-    statusThickness = statusBarThickness();
+    // reservation is refreshed here too. Re-deriving it through
+    // resizeWindow() rather than assigning in place matters: setTabStrip's
+    // early-return guard compares against statusThickness, so a setOptions
+    // that only assigned it would make the next unchanged setTabStrip look
+    // like a no-op and leave the stale inset behind - exactly the reload
+    // this is meant to fix.
+    const u16 status = statusBarThickness();
+    if (status != statusThickness && layout.pixelWidth != 0 && layout.pixelHeight != 0) {
+        statusThickness = status;
+        resizeWindow(layout.pixelWidth, layout.pixelHeight);
+    } else {
+        statusThickness = status;
+    }
 }
 
 float Composer::boxDrawingStroke() const {
