@@ -802,17 +802,21 @@ bool SessionSetImpl::prepareContextMenu(int pixelX, int pixelY, int& visibleInde
     if (target < 0) {
         target = (int)(tab.activePane);
     }
-    if ((size_t)(target) != tab.activePane) {
-        giveFocus(tab, (size_t)(target));
-        publishWindowTitle(StringView(*focusedPane(tab).title));
-        publishSessionsChanged();
-    }
     Pane& pane = tab.panes[(size_t)(target)];
+    // Decide before moving focus. A gesture the terminal keeps - an
+    // application that took the mouse, or a pane collapsed to nothing -
+    // still delivers the press to the pane under the point, but must not
+    // re-target the tab's focus and title as a side effect.
     if (!pane.visible()) {
         return false;
     }
     if (pane.terminal->state().mouseTracking != MouseTrackingMode::Disabled) {
         return false;
+    }
+    if ((size_t)(target) != tab.activePane) {
+        giveFocus(tab, (size_t)(target));
+        publishWindowTitle(StringView(*focusedPane(tab).title));
+        publishSessionsChanged();
     }
     visibleIndex = 0;
     for (size_t at = 0; at < (size_t)(target); ++at) {
@@ -1197,8 +1201,12 @@ PtySize SessionSetImpl::ptySizeFor(u16 columns, u16 rows) const {
 }
 
 PtySize SessionSetImpl::ptySize(const Pane& pane) const {
-    const u16 columns = pane.cellCols != 0 ? pane.cellCols : composer.geometry.columns;
-    const u16 rows = pane.cellRows != 0 ? pane.cellRows : composer.geometry.rows;
+    // A collapsed pane keeps a clamped grid (VtGeometry::resizeCells floors
+    // at one cell), so its child must hear the same clamped size. Reporting
+    // the window-wide grid here would tell a full-screen application it owns
+    // columns it never renders into.
+    const u16 columns = pane.cellCols != 0 ? pane.cellCols : 1;
+    const u16 rows = pane.cellRows != 0 ? pane.cellRows : 1;
     return ptySizeFor(columns, rows);
 }
 
@@ -1575,7 +1583,11 @@ bool SessionSetImpl::pointerButton(const plt::PointerButtonInput& input) {
     pointerY_ = input.pixelY;
     Tab& tab = activeTab();
     int target = -1;
-    if (input.pressed) {
+    // Shift+right-click is the selection gesture, which the terminal owns
+    // wherever it lands: focusing the pane under the pointer would move
+    // the selection anchor out from under the user.
+    const bool selectionGesture = (input.modifiers & plt::InputShift) != 0 && input.button == plt::PointerButton::Secondary;
+    if (input.pressed && !selectionGesture) {
         target = paneAtPixel(tab, input.pixelX, input.pixelY);
         if (target >= 0 && (size_t)(target) != tab.activePane) {
             // A press in a sibling pane focuses it before the press is
@@ -1594,9 +1606,12 @@ bool SessionSetImpl::pointerButton(const plt::PointerButtonInput& input) {
             // intercepts the real right press before it is delivered
             // here at all, so this walk serves the platforms and tests
             // that present from the delivered press instead.
+            // Shift is tested first: prepareContextMenu() focuses the
+            // pane under the point, and a selection gesture must not
+            // move focus just to be told no menu is coming.
             int visibleIndex = -1;
-            const bool offered = prepareContextMenu(input.pixelX, input.pixelY, visibleIndex);
-            if ((input.modifiers & plt::InputShift) == 0 && offered) {
+            const bool offered = (input.modifiers & plt::InputShift) == 0 && prepareContextMenu(input.pixelX, input.pixelY, visibleIndex);
+            if (offered) {
                 ContextMenuRequest request;
                 request.pixelX = input.pixelX;
                 request.pixelY = input.pixelY;

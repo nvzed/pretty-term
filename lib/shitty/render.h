@@ -47,9 +47,12 @@ struct PaneFrame {
 
 struct Renderer {
     // The single-pane convenience: presents one full-window update. Real
-    // frames go through updatePanes(); backends implement that and this
-    // wraps it with the window's own geometry.
-    virtual bool update(const TerminalUpdate& update);
+    // frames go through updatePanes(), which every backend must provide.
+    // This wrapper needs the window's own geometry to build that frame, so
+    // a backend cannot get it from the base class - it is pure here to
+    // keep a partially implemented backend a compile error rather than a
+    // renderer that silently presents nothing.
+    virtual bool update(const TerminalUpdate& update) = 0;
     virtual bool updatePanes(const PaneFrame* frames, size_t count) = 0;
     virtual bool repaint() = 0;
     // The last presented frame as tightly packed RGB rows, for parity

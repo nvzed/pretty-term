@@ -827,6 +827,86 @@ STD_TEST_SUITE(SessionSet) {
         STD_INSIST(!harness.sessions->prepareContextMenu(10, 5, visible));
     }
 
+    STD_TEST(ShiftRightClickDoesNotMoveFocus) {
+        // Shift+right-click is the selection gesture: it must reach the
+        // terminal under the pointer without re-targeting the tab. The
+        // menu walk used to run before the modifier test, so the gesture
+        // focused the pointed-at pane and rewrote the window title even
+        // though no menu was ever offered.
+        Harness harness;
+        Vterm* const first = harness.sessions->activeTerminal();
+        harness.splitVertical();
+        Vterm* const second = harness.sessions->activeTerminal();
+        STD_INSIST(harness.sessions->activeTerminal() == second);
+
+        // The pointer sits over the left pane while the right one is
+        // focused. Shift is held, so the press belongs to the selection.
+        harness.composer.input->pointerButton({.button = plt::PointerButton::Secondary, .pressed = true, .pixelX = 10, .pixelY = 5, .modifiers = plt::InputShift});
+        STD_INSIST(harness.sessions->activeTerminal() == second);
+        harness.composer.input->pointerButton({.button = plt::PointerButton::Secondary, .pressed = false, .pixelX = 10, .pixelY = 5, .modifiers = plt::InputShift});
+
+        // Without Shift the same press is a menu request and does focus
+        // the pointed-at pane, so the check above is not vacuous.
+        CountContextMenu menu;
+        harness.composer.contextMenuListeners.pushBack(&menu);
+        harness.composer.input->pointerButton({.button = plt::PointerButton::Secondary, .pressed = true, .pixelX = 10, .pixelY = 5});
+        STD_INSIST(menu.calls == 1);
+        STD_INSIST(harness.sessions->activeTerminal() == first);
+        harness.composer.input->pointerButton({.button = plt::PointerButton::Secondary, .pressed = false, .pixelX = 10, .pixelY = 5});
+    }
+
+    STD_TEST(ARefusedContextMenuLeavesFocusAlone) {
+        // An application that took the mouse keeps the click. Refusing the
+        // menu must not re-target the tab as a side effect.
+        Harness harness;
+        Vterm* const first = harness.sessions->activeTerminal();
+        harness.splitVertical();
+        Vterm* const second = harness.sessions->activeTerminal();
+        int visible = -1;
+        STD_INSIST(harness.sessions->activeTerminal() == second);
+
+        first->feedPty(StringView(u8"\x1b[?1000h"));
+        STD_INSIST(!harness.sessions->prepareContextMenu(10, 5, visible));
+        STD_INSIST(harness.sessions->activeTerminal() == second);
+        STD_INSIST(harness.sessions->activeIndex() == 0);
+    }
+
+    STD_TEST(CollapsedPanePtyMatchesItsClampedGrid) {
+        // A pane that collapses keeps a one-cell grid; its child must hear
+        // that size, not the window's. A stacked split at two rows gives
+        // the top pane zero rows and the bottom one, so the collapsed
+        // pane's columns stay full-width - the case where reporting the
+        // window grid is most obviously wrong.
+        Harness harness;
+        harness.splitHorizontal();
+        harness.composer.resizeWindow(80, 2);
+        STD_INSIST(harness.sessions->visiblePaneCount() == 1);
+
+        // Handles follow pane order: the first pane is the top one.
+        StubHandle* const top = harness.pty.handles[0];
+        StubHandle* const bottom = harness.pty.handles[1];
+        STD_INSIST(top->size.rows == 1);
+        STD_INSIST(top->size.columns == 80);
+        STD_INSIST(bottom->size.rows == 1);
+        STD_INSIST(bottom->size.columns == 80);
+        // The collapsed pane is told one row, not the window's two.
+        STD_INSIST(top->size.rows < 2);
+
+        // A window with no room for any pane never reports a zero-row or
+        // zero-column pty to a child.
+        harness.composer.resizeWindow(1, 1);
+        for (size_t at = 0; at < harness.pty.handles.length(); ++at) {
+            STD_INSIST(harness.pty.handles[at]->size.columns >= 1);
+            STD_INSIST(harness.pty.handles[at]->size.rows >= 1);
+        }
+
+        // Re-expanding restores real dimensions, so the child is never
+        // left pinned at the collapsed size.
+        harness.composer.resizeWindow(80, 24);
+        STD_INSIST(top->size.rows > 1);
+        STD_INSIST(harness.sessions->visiblePaneCount() == 2);
+    }
+
     STD_TEST(PrepareContextMenuMapsStackedPanesFromTheTopLeft) {
         // Pixels arrive with the origin at the window's top-left corner,
         // so in a horizontal (stacked) split a small y is the top pane.
