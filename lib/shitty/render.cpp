@@ -7,9 +7,13 @@
 #include "render.h"
 
 #include "composer.h"
+#include "brand.h"
+#include "options.h"
 #include "render_reference.h"
 
 #include <lib/vterm/terminal_types.h>
+
+#include <std/ios/sys.h>
 
 #include <plt/window.h>
 
@@ -29,6 +33,16 @@ bool Renderer::captureOutput(stl::Buffer& rgb, u32& width, u32& height) {
 }
 
 Renderer* Renderer::create(Composer& composer, stl::ObjPool& pool, const plt::RenderContext& context) {
+    // backgroundOpacity is implemented by the Metal material path alone.
+    // Say so instead of leaving a translucent config silently opaque on
+    // Vulkan and headless, where the option parses but paints nothing.
+    // Every backend entry point runs through here, so the note is not
+    // limited to the interactive startup path.
+    if (composer.opts != nullptr && composer.opts->backgroundOpacity < 100 && context.backend != plt::RenderBackend::Cocoa) {
+        sysE << composer.brand->identifier()
+             << stl::StringView(u8": backgroundOpacity is only honored by the macOS renderer; drawing opaque")
+             << endL;
+    }
     if (context.backend == plt::RenderBackend::Headless) {
         return ReferenceRenderer::create(composer, pool, context);
     }

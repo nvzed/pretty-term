@@ -322,7 +322,17 @@ def compile_metal(
     glsl_compiler: str,
     spirv_cross: str,
 ) -> None:
+    # Metal presents from one rgba8_unorm texture whose shader is derived
+    # from the matching Vulkan variant, with the translucent material store
+    # swapped in. Assert the variant has not drifted out from under that:
+    # a different store expression would silently write the wrong channels.
     variant = find_variant("rgba8_unorm")
+    expected_store = float_store("color")
+    if variant.store != expected_store:
+        raise ValueError(
+            f"metal target expects the rgba8_unorm store {expected_store!r}, "
+            f"but the variant declares {variant.store!r}"
+        )
     template = source_path.read_text(encoding="utf-8")
     source = template.replace(
         "@OUTPUT_DECLARATION@", variant.declaration
