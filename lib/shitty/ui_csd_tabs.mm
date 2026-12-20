@@ -425,9 +425,13 @@ WellStyle CsdTabsUi::style(NSAppearance* appearance) const {
 namespace {
     constexpr int iconTag = 100;
     constexpr int colorTag = 200;
+    constexpr int agentIconStart = 9;
+    constexpr int moreAgentsStart = agentIconStart + 8;
 
     static NSArray<NSString*>* tabIcons() {
-        return @[@"", @"⌘", @"⚙️", @"📁", @"🌐", @"🧪", @"🚀", @"🔒", @"📝"];
+        return @[@"", @"⌘", @"⚙️", @"📁", @"🌐", @"🧪", @"🚀", @"🔒", @"📝",
+          @"⬡", @"◉", @"✳", @"π", @"◈", @"✦", @"✧", @"◇",
+          @"△", @"✺", @"◌", @"⌬", @"✴", @"❖", @"⎔", @"✣"];
     }
 
     static NSArray<NSColor*>* tabColors() {
@@ -1141,18 +1145,38 @@ static void addDecorationMenus(NSMenu* menu, PaneMenuActionTarget* target) {
         NSMenu* choices = [[[NSMenu alloc] initWithTitle:title] autorelease];
         item.submenu = choices;
         NSArray* symbols = icons ? (NSArray*)tabIcons() : (NSArray*)tabColors();
-        NSArray* names = icons ? @[@"None", @"Command", @"Tools", @"Folder", @"Network", @"Tests", @"Deploy", @"Secure", @"Notes"]
+        NSArray* names = icons ? @[@"None", @"Command", @"Tools", @"Folder", @"Network", @"Tests", @"Deploy", @"Secure", @"Notes",
+            @"Codex", @"Ori (OpenRouter)", @"Claude Code", @"Pi", @"OpenCode", @"Gemini CLI", @"Antigravity", @"Copilot",
+            @"Aider", @"Cline", @"Continue", @"OpenHands", @"Qwen Code", @"Amazon Q", @"Roo Code", @"Kimi CLI"]
                                : @[@"None", @"Red", @"Orange", @"Yellow", @"Green", @"Blue", @"Purple", @"White", @"Black"];
-        for (NSUInteger i = 0; i < symbols.count; ++i) {
+        const NSUInteger ordinaryCount = icons ? agentIconStart : symbols.count;
+        for (NSUInteger i = 0; i < ordinaryCount; ++i) {
             NSString* label = icons && i ? [NSString stringWithFormat:@"%@  %@", symbols[i], names[i]] : names[i];
             addMenuItem(choices, target, label, (icons ? iconTag : colorTag) + (int)i, YES, @"", 0);
             if (!icons && i) {
                 NSColor* color = symbols[i];
-                choices.itemArray.lastObject.image = [NSImage imageWithSize:NSMakeSize(dotSize, dotSize)
-                    flipped:NO drawingHandler:^BOOL(NSRect rect) {
-                        drawDot(color, rect);
-                        return YES;
-                    }];
+                NSMutableAttributedString* title = [[[NSMutableAttributedString alloc]
+                    initWithString:[NSString stringWithFormat:@"●  %@", names[i]]] autorelease];
+                [title addAttribute:NSForegroundColorAttributeName value:color range:NSMakeRange(0, 1)];
+                [title addAttribute:NSFontAttributeName value:[NSFont systemFontOfSize:14]
+                    range:NSMakeRange(0, title.length)];
+                choices.itemArray.lastObject.attributedTitle = title;
+            }
+        }
+        if (icons) {
+            NSMenuItem* agents = [choices addItemWithTitle:@"AI Agents" action:nil keyEquivalent:@""];
+            NSMenu* agentChoices = [[[NSMenu alloc] initWithTitle:@"AI Agents"] autorelease];
+            agents.submenu = agentChoices;
+            for (NSUInteger i = agentIconStart; i < moreAgentsStart; ++i) {
+                NSString* label = [NSString stringWithFormat:@"%@  %@", symbols[i], names[i]];
+                addMenuItem(agentChoices, target, label, iconTag + (int)i, YES, @"", 0);
+            }
+            NSMenuItem* more = [agentChoices addItemWithTitle:@"More Agents" action:nil keyEquivalent:@""];
+            NSMenu* moreChoices = [[[NSMenu alloc] initWithTitle:@"More Agents"] autorelease];
+            more.submenu = moreChoices;
+            for (NSUInteger i = moreAgentsStart; i < symbols.count; ++i) {
+                NSString* label = [NSString stringWithFormat:@"%@  %@", symbols[i], names[i]];
+                addMenuItem(moreChoices, target, label, iconTag + (int)i, YES, @"", 0);
             }
         }
     }

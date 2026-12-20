@@ -207,9 +207,12 @@ void loadNativePreferences(StringView path, ObjPool& pool, SymbolMap<StringView>
 
 - (void)filter {
     NSString* query = search.stringValue;
+    NSArray* themes = catalog[role.indexOfSelectedItem];
+    search.placeholderString = [NSString stringWithFormat:@"Search %lu themes", (unsigned long)themes.count];
+    NSArray* filtered = query.length ? [themes filteredArrayUsingPredicate:
+        [NSPredicate predicateWithFormat:@"SELF CONTAINS[cd] %@", query]] : themes;
     [matches release];
-    matches = query.length ? [[catalog filteredArrayUsingPredicate:
-        [NSPredicate predicateWithFormat:@"SELF CONTAINS[cd] %@", query]] retain] : [catalog retain];
+    matches = [filtered copy];
     [table reloadData];
     if (matches.count) {
         NSString* key = [self themeKey];
@@ -339,14 +342,24 @@ void showNativePreferences(Composer& composer) {
         controller->fields = [[NSMutableDictionary alloc] init];
         NSView* content = panel.contentView;
         NSMutableArray* names = [NSMutableArray array];
+        NSMutableArray* light = [NSMutableArray array];
+        NSMutableArray* dark = [NSMutableArray array];
         auto collect = [&](const TerminalColorScheme* schemes, size_t count) {
             for (size_t i = 0; i < count; ++i) {
-                [names addObject:[NSString stringWithUTF8String:schemes[i].name]];
+                NSString* name = [NSString stringWithUTF8String:schemes[i].name];
+                [names addObject:name];
+                const bool hasLight = [name rangeOfString:@"light" options:NSCaseInsensitiveSearch].location != NSNotFound;
+                const bool hasDark = [name rangeOfString:@"dark" options:NSCaseInsensitiveSearch].location != NSNotFound;
+                // Use background brightness when the name gives no clear hint.
+                const u8* bg = schemes[i].background;
+                const bool isLight = hasLight != hasDark ? hasLight
+                    : 299 * bg[0] + 587 * bg[1] + 114 * bg[2] >= 128000;
+                [(isLight ? light : dark) addObject:name];
             }
         };
         collect(TerminalColorScheme::builtins(), TerminalColorScheme::builtinCount());
         collect(TerminalColorScheme::all(), TerminalColorScheme::count());
-        controller->catalog = [names copy];
+        controller->catalog = [@[names, light, dark] retain];
         controller->choices = [[NSMutableDictionary alloc] init];
         NSPopUpButton* role = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(508, 438, 324, 26) pullsDown:NO] autorelease];
         [role addItemsWithTitles:@[@"Fixed theme", @"Light theme", @"Dark theme"]];

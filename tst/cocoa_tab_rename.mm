@@ -243,9 +243,18 @@ int main() {
         assert(capturedMenu != nil);
         activate([[capturedMenu itemWithTitle:@"Tab Icon"].submenu itemAtIndex:2]);
         NSMenuItem* green = [[capturedMenu itemWithTitle:@"Color Label"].submenu itemAtIndex:4];
-        assert(NSEqualSizes(green.image.size, NSMakeSize(7, 7)));
+        assert([green.attributedTitle.string hasPrefix:@"●  Green"]);
+        assert([green.attributedTitle attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nullptr] != nil);
         activate(green);
-        assert(sessions.labels[1].icon == 2 && sessions.labels[1].color == 4);
+        NSMenu* agentMenu = [[capturedMenu itemWithTitle:@"Tab Icon"].submenu itemWithTitle:@"AI Agents"].submenu;
+        assert(agentMenu.numberOfItems == 9);
+        assert([[agentMenu itemAtIndex:0].title containsString:@"Codex"]);
+        activate([agentMenu itemWithTitle:@"⬡  Codex"]);
+        assert(sessions.labels[1].icon == 9 && sessions.labels[1].color == 4);
+        NSMenu* moreAgents = [agentMenu itemWithTitle:@"More Agents"].submenu;
+        assert(moreAgents.numberOfItems == 8);
+        activate([agentMenu itemWithTitle:@"π  Pi"]);
+        assert(sessions.labels[1].icon == 12);
         assert(sessions.labels[0].icon == 0);
         publishTabs(composer);
 
@@ -349,7 +358,7 @@ int main() {
             assert(NSMinX(caption.frame) > NSMaxX([window standardWindowButton:NSWindowZoomButton].frame));
             assert([caption hitTest:NSZeroPoint] == nil);
         };
-        window.title = @"[3/3] zsh";
+        window.title = @"Pretty";
         TabPosition edges[] = {TabPosition::Top, TabPosition::Bottom, TabPosition::Right,
                                TabPosition::Left, TabPosition::Top, TabPosition::Bottom};
         for (auto edge : edges) {

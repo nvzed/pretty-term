@@ -1139,18 +1139,7 @@ void SessionSetImpl::publishWindowTitle(StringView title) {
             title = StringView(*tab.rename);
         }
     }
-    if (count_ < 2) {
-        composer.window->requestTitle(title);
-        return;
-    }
-    Buffer decorated;
-    char prefix[32];
-    const int length = snprintf(prefix, sizeof(prefix), "[%zu/%zu] ", active_ + 1, count_);
-    if (length > 0) {
-        decorated.append(prefix, (size_t)(length));
-    }
-    decorated.append(title.data(), title.length());
-    composer.window->requestTitle(StringView(decorated));
+    composer.window->requestTitle(title);
 }
 
 void SessionSetImpl::runReaper() {
