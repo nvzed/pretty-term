@@ -294,6 +294,9 @@ namespace {
     static const CGFloat csdTabCloseZone = 24;
     // The in-window strip's thickness per edge, in points. The composer
     // converts the same numbers to framebuffer pixels for the layout inset.
+    // For a side strip this doubles as the tab cell's width (cells stack
+    // vertically), so it is the label width a side tab gets; it also
+    // reserves grid columns, which is why the default stays modest.
     static const CGFloat csdStripSideWidth = 200;
     static const CGFloat csdStripBottomHeight = 30;
     // The notch of the active tab: how far its top sits below the window
@@ -1499,18 +1502,26 @@ void CsdTabsUi::openConfigInEditor() {
     }
 }
 
+namespace {
+    // AppKit hands a point in bottom-up view coordinates; every pointer
+    // consumer in the terminal (prepareContextMenu, the pointer paths in
+    // platform_cocoa.mm) speaks window framebuffer pixels with the origin
+    // at the top-left corner. PltView is not flipped, so flip here and then
+    // scale to backing pixels. This is the one place the chrome does that
+    // conversion; keep it in step with WindowImpl::pointerPosition.
+    static NSPoint windowFramebufferPoint(NSEvent* event, NSView* view) {
+        NSPoint point = [view convertPoint:event.locationInWindow fromView:nil];
+        point.y = view.bounds.size.height - point.y;
+        return [view convertPointToBacking:point];
+    }
+}
+
 NSMenu* CsdTabsUi::paneMenuForEvent(NSEvent* event, NSView* view) {
     SessionSet* const sessions = composer.sessions;
     if (sessions == nullptr || view == nil) {
         return nil;
     }
-    // PltView is not flipped: AppKit hands the point in bottom-up view
-    // coordinates, while prepareContextMenu() takes window framebuffer
-    // pixels with the origin at the top-left corner, like every other
-    // pointer path (see WindowImpl::pointerPosition).
-    NSPoint point = [view convertPoint:event.locationInWindow fromView:nil];
-    point.y = view.bounds.size.height - point.y;
-    point = [view convertPointToBacking:point];
+    const NSPoint point = windowFramebufferPoint(event, view);
     int paneIndex = -1;
     const bool offered = sessions->prepareContextMenu((int)(point.x), (int)(point.y), paneIndex);
     if (!offered) {

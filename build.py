@@ -3886,6 +3886,28 @@ if darwin:
         descr="CO",
         color="cyan",
     ))
+    # The Metal material store is the one shader branch with no other
+    # coverage: the reference and Vulkan renderers cannot execute it.
+    metal_transparency = program(
+        name="metal_transparency",
+        output="$(B)/metal_transparency",
+        srcs=[{
+            "src": "$(S)/tst/metal_transparency.mm",
+            "inputs": ["$(B)/render_msl.h"],
+        }],
+        deps=[render_msl, darwin_backend],
+    )
+    add_test(command(
+        name="metal_transparency_test",
+        outputs=["$(B)/tst/metal-transparency.stamp"],
+        deps=[metal_transparency],
+        cmd=[
+            [metal_transparency.output],
+            touch_stamp("$(B)/tst/metal-transparency.stamp"),
+        ],
+        descr="MT",
+        color="cyan",
+    ))
 if linux:
     add_test(wayland_frame_stall, wayland_title_fallback, instrumented=False)
 
