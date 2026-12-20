@@ -167,11 +167,11 @@ namespace {
 }
 @end
 
-// Each menu captures its own tab index. App-menu actions use the active tab.
+// Each menu captures its own tab ID. App-menu actions use the active tab.
 @interface PaneMenuActionTarget: NSObject {
 @public
     CsdTabsUi* owner;
-    size_t tabIndex;
+    u64 tabId;
 }
 - (void)activate:(id)sender;
 @end
@@ -180,7 +180,7 @@ namespace {
 @interface TabRenameTarget: NSObject <NSTextFieldDelegate> {
 @public
     CsdTabsUi* owner;
-    NSInteger tabIndex;
+    u64 tabId;
 }
 - (void)controlTextDidBeginEditing:(NSNotification*)notification;
 @end
@@ -291,7 +291,12 @@ namespace {
     static const char csdContextMenuOwnerKey = 0;
 
     static const CGFloat csdTabPlusWidth = 34;
+    constexpr u16 statusHeight = 23;
     static const CGFloat csdTabCloseZone = 24;
+
+    static bool showsCloseButton(CGFloat width) {
+        return width >= 2 * csdTabCloseZone;
+    }
     // The in-window strip's thickness per edge, in points. The composer
     // converts the same numbers to framebuffer pixels for the layout inset.
     // For a side strip this doubles as the tab cell's width (cells stack
@@ -369,7 +374,7 @@ CsdTabsUi::CsdTabsUi(Composer& composer_)
         [observer viewDidChangeEffectiveAppearance];
         [observer release];
     }
-    composer.setTabStrip(TabPosition::Top, 0);
+    composer.setTabStrip(TabPosition::Top, 0, composer.opts->statusBar ? statusHeight : 0);
     installAppMenu();
 }
 
@@ -618,9 +623,9 @@ void CsdTabsUi::apply() {
     applyWindowAppearance(window);
     if (labels && composer.opts->tabPosition != TabPosition::Top) {
         const bool bottom = composer.opts->tabPosition == TabPosition::Bottom;
-        composer.setTabStrip(composer.opts->tabPosition, bottom ? csdStripBottomHeight : csdStripSideWidth);
+        composer.setTabStrip(composer.opts->tabPosition, bottom ? csdStripBottomHeight : csdStripSideWidth, composer.opts->statusBar ? statusHeight : 0);
     } else {
-        composer.setTabStrip(TabPosition::Top, 0);
+        composer.setTabStrip(TabPosition::Top, 0, composer.opts->statusBar ? statusHeight : 0);
     }
     updateStatus(window.contentView);
     updateOutline(window.contentView);
@@ -725,7 +730,7 @@ bool CsdTabsUi::stripCloseHit(NSPoint point, NSRect cell) const {
     if (position == TabPosition::Left || position == TabPosition::Right) {
         return point.x > NSMaxX(cell) - csdTabCloseZone;
     }
-    return point.x - cell.origin.x < csdTabCloseZone;
+    return showsCloseButton(NSWidth(cell)) && point.x - cell.origin.x < csdTabCloseZone;
 }
 
 namespace {
@@ -798,10 +803,10 @@ static NSView* titlebarContainer(NSWindow* window) {
     // until the view is as wide as the window, stopping short of the
     // frame itself.
     NSView* const frameView = window.contentView.superview;
-    while (titlebar != nil && titlebar.superview != frameView && titlebar.bounds.size.width < window.contentView.bounds.size.width) {
+    while (titlebar != nil && titlebar != frameView && titlebar.superview != frameView && titlebar.bounds.size.width < window.contentView.bounds.size.width) {
         titlebar = titlebar.superview;
     }
-    return titlebar == frameView ? nil : titlebar;
+    return titlebar;
 }
 
 void CsdTabsUi::applyTitlebar(NSWindow* window) {
@@ -820,20 +825,30 @@ void CsdTabsUi::applyTitlebar(NSWindow* window) {
     // double-click zoom included: it belongs to the seam view, which
     // lets the window move; the tab strip does not.
     tabsLeft = NSMaxX([zoom.superview convertRect:zoom.frame toView:titlebar]) + 56;
-    // Both views reach one point below the title bar, over the
-    // content's top point: whatever the content view's own layers put
-    // there, its top device row does not show translucent or vibrant
-    // material, only opaque paint. The title bar views draw over the
-    // content, so they paint that row themselves, opaquely.
-    const NSRect bounds = titlebar.bounds;
-    const NSRect frame = NSMakeRect(tabsLeft, -1, bounds.size.width - tabsLeft, bounds.size.height + 1);
-    const NSRect seamFrame = NSMakeRect(0, -1, tabsLeft, bounds.size.height + 1);
+    // AppKit can host the buttons directly in the window frame.
+    // In that case only the region above the content belongs to us.
+    const bool inFrame = titlebar == window.contentView.superview;
+    NSRect bounds = titlebar.bounds;
+    if (inFrame) {
+        const NSRect content = window.contentView.frame;
+        const CGFloat top = titlebar.isFlipped ? NSMinY(content) : NSMaxY(content);
+        bounds.size.height = MAX(0, titlebar.isFlipped ? top - NSMinY(bounds) : NSMaxY(bounds) - top);
+        if (!titlebar.isFlipped) {
+            bounds.origin.y = top;
+        }
+    }
+    const NSRect frame = NSMakeRect(tabsLeft, NSMinY(bounds), MAX(0, NSWidth(bounds) - tabsLeft), NSHeight(bounds));
+    const NSRect seamFrame = NSMakeRect(0, NSMinY(bounds), tabsLeft, NSHeight(bounds));
+    if (bar && bar.superview != titlebar) {
+        removeTitlebar();
+    }
+    const auto verticalMask = inFrame ? (titlebar.isFlipped ? NSViewMaxYMargin : NSViewMinYMargin) : NSViewHeightSizable;
     if (bar == nil) {
         seam = [[CsdSeamView alloc] initWithFrame:seamFrame];
-        seam.autoresizingMask = NSViewMaxXMargin | NSViewHeightSizable;
+        seam.autoresizingMask = NSViewMaxXMargin | verticalMask;
         seam->owner = this;
         bar = [[CsdTabBarView alloc] initWithFrame:frame];
-        bar.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        bar.autoresizingMask = NSViewWidthSizable | verticalMask;
         bar->owner = this;
         // Below the traffic lights: the seam runs under them, the
         // buttons stay on top.
@@ -1144,7 +1159,7 @@ NSMenu* CsdTabsUi::buildMenu(bool forTab, size_t tabIndex, int paneIndex) {
     NSMenu* const menu = [[NSMenu alloc] initWithTitle:@""];
     PaneMenuActionTarget* const target = [[PaneMenuActionTarget alloc] init];
     target->owner = this;
-    target->tabIndex = tabIndex;
+    target->tabId = composer.sessions ? composer.sessions->tabId(tabIndex) : 0;
     const auto addItem = [&](NSString* title, int tag, BOOL enabled, NSString* key, NSEventModifierFlags modifiers) {
         addMenuItem(menu, target, title, tag, enabled, key, modifiers);
     };
@@ -1208,7 +1223,7 @@ void CsdTabsUi::installAppMenu() {
     }
     PaneMenuActionTarget* const target = [[PaneMenuActionTarget alloc] init];
     target->owner = this;
-    target->tabIndex = (size_t)(-1);
+    target->tabId = 0;
     const auto cmd = NSEventModifierFlagCommand;
     const auto shift = cmd | NSEventModifierFlagShift;
     const auto option = cmd | NSEventModifierFlagOption;
@@ -1380,7 +1395,7 @@ void CsdTabsUi::beginRename(size_t tabIndex, NSView* view) {
         renameTarget = [[TabRenameTarget alloc] init];
         renameTarget->owner = this;
     }
-    renameTarget->tabIndex = (NSInteger)(tabIndex);
+    renameTarget->tabId = sessions->tabId(tabIndex);
     NSTextField* const field = [[NSTextField alloc] initWithFrame:rect];
     field.delegate = renameTarget;
     field.font = [NSFont titleBarFontOfSize:0];
@@ -1418,7 +1433,7 @@ void CsdTabsUi::endRename(bool commit) {
         return;
     }
     renameField = nil;
-    const NSInteger tabIndex = renameTarget != nil ? renameTarget->tabIndex : -1;
+    const u64 tabId = renameTarget != nil ? renameTarget->tabId : 0;
     // Retain the text across the field's release below, and autorelease
     // the field itself: endRename runs inside controlTextDidEndEditing,
     // where AppKit may still touch the field after the delegate returns.
@@ -1434,13 +1449,16 @@ void CsdTabsUi::endRename(bool commit) {
     }
     [field removeFromSuperview];
     [field autorelease];
-    if (value != nil && tabIndex >= 0 && composer.sessions != nullptr) {
+    if (value != nil && tabId && composer.sessions != nullptr) {
         Buffer title;
         const NSUInteger length = [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
         if (length != 0) {
             title.append([value UTF8String], length);
         }
-        composer.sessions->renameTab((size_t)(tabIndex), StringView(title));
+        const size_t index = composer.sessions->indexForTab(tabId);
+        if (index < composer.sessions->count()) {
+            composer.sessions->renameTab(index, StringView(title));
+        }
     }
     [value release];
 }
@@ -1700,9 +1718,11 @@ namespace {
             NSRectFillUsingOperation(NSMakeRect(cell.origin.x, cell.origin.y + 7, 1, height - 14), NSCompositingOperationSourceOver);
         }
         NSDictionary* const glyphAttributes = at == active ? activeGlyphAttributes : idleGlyphAttributes;
-        drawGlyph(@"×", cell.origin.x + 9, glyphAttributes);
+        if (showsCloseButton(cellWidth)) {
+            drawGlyph(@"×", cell.origin.x + 9, glyphAttributes);
+        }
         CGFloat trailing = 8;
-        if (at < 9) {
+        if (at < 9 && cellWidth >= 96) {
             NSString* const hint = [NSString stringWithFormat:@"⌘%u", (unsigned)(at + 1)];
             const NSSize hintSize = [hint sizeWithAttributes:glyphAttributes];
             trailing += hintSize.width + 8;
@@ -1711,7 +1731,7 @@ namespace {
         NSDictionary* const attributes = at == active ? activeAttributes : idleAttributes;
         NSString* const label = labels[at];
         const NSSize size = [label sizeWithAttributes:attributes];
-        const CGFloat leading = csdTabCloseZone;
+        const CGFloat leading = showsCloseButton(cellWidth) ? csdTabCloseZone : 2;
         const CGFloat available = cell.size.width - leading - trailing;
         if (available <= 0) {
             continue;
@@ -1776,7 +1796,7 @@ namespace {
     if (index >= count) {
         index = count - 1;
     }
-    if (x - tabs.cellWidth * (CGFloat)(index) < csdTabCloseZone) {
+    if (showsCloseButton(tabs.cellWidth) && x - tabs.cellWidth * (CGFloat)(index) < csdTabCloseZone) {
         owner->tabClosed((size_t)(index));
         return;
     }
@@ -1817,11 +1837,18 @@ static NSWindow* menuWindow() {
         [NSApp sendAction:tag == copyText ? @selector(copy:) : @selector(paste:) to:nil from:sender];
         return;
     }
-    owner->paneMenuAction(tag, tabIndex);
+    size_t index = (size_t)(-1);
+    if (tabId) {
+        SessionSet* sessions = owner->composer.sessions;
+        if (!sessions || (index = sessions->indexForTab(tabId)) == sessions->count()) {
+            return;
+        }
+    }
+    owner->paneMenuAction(tag, index);
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
-    if (tabIndex != (size_t)(-1)) {
+    if (tabId) {
         return item.enabled;
     }
     SessionSet* sessions = owner->composer.sessions;
@@ -1990,20 +2017,21 @@ static NSWindow* menuWindow() {
         if (vertical) {
             const NSSize glyphSize = [@"\u00d7" sizeWithAttributes:attributes];
             drawGlyph(@"\u00d7", NSMaxX(cell) - 12 - glyphSize.width, midY, attributes);
-        } else {
+        } else if (showsCloseButton(NSWidth(cell))) {
             drawGlyph(@"\u00d7", cell.origin.x + 9, midY, attributes);
         }
         NSString* const label = labels[at];
         const NSSize size = [label sizeWithAttributes:attributes];
         CGFloat trailing = 8;
-        if (!vertical && at < 9) {
+        if (!vertical && at < 9 && NSWidth(cell) >= 96) {
             NSString* const hint = [NSString stringWithFormat:@"\u2318%u", (unsigned)(at + 1)];
             const NSSize hintSize = [hint sizeWithAttributes:attributes];
             trailing += hintSize.width + 8;
             drawGlyph(hint, NSMaxX(cell) - 8 - hintSize.width, midY, attributes);
         }
-        const CGFloat textX = vertical ? cell.origin.x + 10 : cell.origin.x + csdTabCloseZone;
-        const CGFloat textWidth = vertical ? cell.size.width - 38 : cell.size.width - csdTabCloseZone - trailing;
+        const CGFloat leading = showsCloseButton(NSWidth(cell)) ? csdTabCloseZone : 2;
+        const CGFloat textX = cell.origin.x + (vertical ? 10 : leading);
+        const CGFloat textWidth = vertical ? cell.size.width - 38 : cell.size.width - leading - trailing;
         if (textWidth > 0) {
             NSMutableParagraphStyle* const paragraph = [[[NSMutableParagraphStyle alloc] init] autorelease];
             paragraph.lineBreakMode = NSLineBreakByTruncatingHead;

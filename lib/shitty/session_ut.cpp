@@ -633,39 +633,18 @@ STD_TEST_SUITE(SessionSet) {
         }
     }
 
-    STD_TEST(StatusBarInsetFollowsOptionsWithoutAStripChange) {
-        // A reload can flip statusBar on its own. The chrome then
-        // republishes the tab strip with unchanged arguments, so the
-        // reservation has to be derived and applied inside setOptions():
-        // setTabStrip's early-return guard compares against statusThickness,
-        // and a setOptions that merely assigned it would make the unchanged
-        // strip look like a no-op, leaving the stale inset behind.
+    STD_TEST(StatusInsetRequiresNativeChrome) {
         Harness harness;
         auto pool = ObjPool::fromMemory();
         char program[] = "st";
         char statusFlag[] = "-statusBar";
-        char* withStatus[] = {program, statusFlag, nullptr};
-        char* withoutStatus[] = {program, nullptr};
-
-        const u16 stripBefore = harness.composer.tabStripThickness;
-        const TabPosition positionBefore = harness.composer.tabStripPosition;
-
-        harness.composer.setOptions(Options::create(*pool, *Brand::generic(), withStatus, 2));
-        STD_INSIST(harness.composer.statusThickness == 23);
-        // Applied without any resize() or setTabStrip() call.
-        STD_INSIST(harness.composer.layout.insetBottom == 23);
-
-        // The reload path: the chrome republishes the same strip. This must
-        // not undo the inset.
-        harness.composer.setTabStrip(positionBefore, stripBefore);
-        STD_INSIST(harness.composer.layout.insetBottom == 23);
-
-        // Off again, the same way.
-        harness.composer.setOptions(Options::create(*pool, *Brand::generic(), withoutStatus, 1));
-        STD_INSIST(harness.composer.statusThickness == 0);
+        char* args[] = {program, statusFlag, nullptr};
+        harness.composer.setOptions(Options::create(*pool, *Brand::generic(), args, 2));
         STD_INSIST(harness.composer.layout.insetBottom == 0);
-        harness.composer.setTabStrip(positionBefore, stripBefore);
-        STD_INSIST(harness.composer.layout.insetBottom == 0);
+        harness.composer.setTabStrip(TabPosition::Bottom, 28, 23);
+        STD_INSIST(harness.composer.layout.insetBottom == 51);
+        harness.composer.setTabStrip(TabPosition::Bottom, 28, 0);
+        STD_INSIST(harness.composer.layout.insetBottom == 28);
     }
 
     STD_TEST(CollapsedPanesCannotReceiveFocus) {

@@ -943,7 +943,14 @@ bool ReferenceRendererImpl::updatePanesOnce(const PaneFrame* frames, size_t coun
     if (frames[focusedIndex].update != nullptr) {
         captureModel();
     }
-    ++refreshCount_;
+    // Count published terminal updates, not redraws of retained cells.
+    // A background pane can be the only one with new content.
+    for (size_t index = 0; index < count; ++index) {
+        if (frames[index].update) {
+            ++refreshCount_;
+            break;
+        }
+    }
     return true;
 }
 

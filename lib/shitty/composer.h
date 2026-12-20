@@ -82,10 +82,7 @@ struct Composer {
     // converts it to framebuffer pixels at the live content scale, so a
     // display change needs no further say-so from the chrome.
     void updateChromeInsets();
-    void setTabStrip(TabPosition position, u16 thicknessPoints);
-    // The status bar's height in points, or zero when it is off. The one
-    // place the 23 lives, so the strip reservation and the chrome agree.
-    u16 statusBarThickness() const;
+    void setTabStrip(TabPosition position, u16 thicknessPoints, u16 statusPoints);
     // Builds the VtHost adapter over the platform window and installs it
     // with the scheduler; call once the window exists.
     void installVtHost();

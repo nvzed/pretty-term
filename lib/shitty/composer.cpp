@@ -186,12 +186,6 @@ void ComposerVtHost::requestResizeCells(u32 columns, u32 rows) {
     requestResize((u32)(composer.layout.insetLeft + composer.layout.insetRight) + 2u * composer.layout.borderPixels + columns * composer.geometry.cellPixelWidth, (u32)(composer.layout.insetTop + composer.layout.insetBottom) + 2u * composer.layout.borderPixels + rows * composer.geometry.cellPixelHeight);
 }
 
-u16 Composer::statusBarThickness() const {
-    // 23 points: the monospaced-digit 11pt label plus the padding the
-    // chrome gives it. Zero when the bar is off.
-    return opts != nullptr && opts->statusBar ? 23 : 0;
-}
-
 void Composer::updateChromeInsets() {
     // The strip reservation is kept in points by the chrome; pixels are
     // derived here, at the scale the next grid is computed with. Top
@@ -204,8 +198,7 @@ void Composer::updateChromeInsets() {
     layout.insetTop = 0;
 }
 
-void Composer::setTabStrip(TabPosition position, u16 thicknessPoints) {
-    const u16 status = statusBarThickness();
+void Composer::setTabStrip(TabPosition position, u16 thicknessPoints, u16 status) {
     if (position == tabStripPosition && thicknessPoints == tabStripThickness && statusThickness == status) {
         return;
     }
@@ -333,20 +326,6 @@ void Composer::setOptions(const Options* options) {
     opts = options;
     vtConfig.config = &options->vt;
     layout.borderPixels = scaledBorder(options->border, contentScale);
-    // A reload can flip statusBar without touching the tab strip, so the
-    // reservation is refreshed here too. Re-deriving it through
-    // resizeWindow() rather than assigning in place matters: setTabStrip's
-    // early-return guard compares against statusThickness, so a setOptions
-    // that only assigned it would make the next unchanged setTabStrip look
-    // like a no-op and leave the stale inset behind - exactly the reload
-    // this is meant to fix.
-    const u16 status = statusBarThickness();
-    if (status != statusThickness && layout.pixelWidth != 0 && layout.pixelHeight != 0) {
-        statusThickness = status;
-        resizeWindow(layout.pixelWidth, layout.pixelHeight);
-    } else {
-        statusThickness = status;
-    }
 }
 
 float Composer::boxDrawingStroke() const {

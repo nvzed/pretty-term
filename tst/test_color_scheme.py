@@ -39,6 +39,13 @@ class ColorSchemeTest(unittest.TestCase):
                     os.kill(other.process.pid, signal.SIGUSR1)
                     self.assertEqual(other.options()["bg"], 0x112233 if brand == "pretty" else 0x090300)
 
+    def test_cli_scheme_pins_both_appearances(self):
+        with Shitty(pin_vga=False, extra_arguments=(
+            "-automaticTheme", "-colorScheme", "3024 Night",
+            "-lightScheme", "classic", "-darkScheme", "classic",
+        )) as terminal:
+            self.assertEqual(terminal.options()["bg"], 0x090300)
+
     def test_named_scheme_sets_defaults_and_ansi_palette(self):
         with Shitty(
             pin_vga=False, extra_arguments=("-colorScheme", "3024 Night")

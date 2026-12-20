@@ -57,6 +57,11 @@ namespace {
             return tabCount;
         }
 
+        u64 firstId = 1;
+        u64 tabId(size_t index) const override {
+            return index < tabCount ? firstId + index : 0;
+        }
+
         size_t activeIndex() const override {
             return active;
         }
@@ -65,7 +70,7 @@ namespace {
             return index == 0 ? StringView(u8"First title") : StringView(u8"Second title");
         }
 
-        TabDecoration labels[2]{};
+        TabDecoration labels[100]{};
         TabDecoration decoration(size_t index) const override {
             return labels[index];
         }
@@ -86,8 +91,10 @@ namespace {
         void newSession() override {
         }
 
+        bool closed = false;
         bool close(size_t) override {
-            return false;
+            closed = true;
+            return true;
         }
 
         bool prepareContextMenu(int, int, int&) override {
@@ -123,6 +130,18 @@ namespace {
         size_t renamed = (size_t)(-1);
         Buffer name;
     };
+
+    static NSView* findView(NSView* parent, Class type) {
+        if ([parent isKindOfClass:type]) {
+            return parent;
+        }
+        for (NSView* child in parent.subviews) {
+            if (NSView* match = findView(child, type)) {
+                return match;
+            }
+        }
+        return nil;
+    }
 
     static void drainMainQueue() {
         __block BOOL done = NO;
@@ -246,6 +265,18 @@ int main() {
         assert(sessions.active == 1);
         assert([editor.string isEqualToString:@"Second title"]);
 
+        // An earlier shell exits while the rename editor is open.
+        sessions.firstId = 2;
+        sessions.active = 0;
+        publishTabs(composer);
+        [editor doCommandBySelector:@selector(insertNewline:)];
+        assert(sessions.renamed == 0);
+        sessions.renamed = (size_t)(-1);
+        sessions.firstId = 1;
+        publishTabs(composer);
+        activate(renameItem(capturedMenu));
+        editor = fieldEditor(window, "before removing strip");
+
         // Removing the strip cancels its editor. The app command can
         // then open and commit a new editor for the only remaining tab.
         sessions.active = 0;
@@ -321,6 +352,25 @@ int main() {
             assert([pixels colorAtX:pixels.pixelsWide / 2 y:pixels.pixelsHigh / 2].alphaComponent == 1);
             assert(window.backgroundColor.alphaComponent == 0);
             assert((window.titleVisibility == NSWindowTitleVisible) == (edge != TabPosition::Top));
+        }
+        // A crowded strip must still select a tab, even when the
+        // entire cell is narrower than the usual close button.
+        sessions.tabCount = 100;
+        const TabPosition crowdedEdges[] = {TabPosition::Top, TabPosition::Bottom};
+        for (auto edge : crowdedEdges) {
+            options->tabPosition = edge;
+            publishTabs(composer);
+            NSView* tabs = findView(content.superview, NSClassFromString(edge == TabPosition::Top ? @"CsdTabBarView" : @"TabStripView"));
+            assert(tabs);
+            if (edge == TabPosition::Top) {
+                NSRect stripRect = [tabs convertRect:tabs.bounds toView:nil];
+                assert(NSHeight(stripRect) > 0);
+                assert(!NSIntersectsRect(stripRect, [content convertRect:content.bounds toView:nil]));
+            }
+            sessions.active = 1;
+            NSPoint pos = [tabs convertPoint:NSMakePoint(5, NSMidY(tabs.bounds)) toView:nil];
+            [tabs mouseDown:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:pos modifierFlags:0 timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:2 clickCount:1 pressure:1]];
+            assert(!sessions.closed && sessions.active == 0);
         }
         sessions.tabCount = 1;
         options->statusBar = false;

@@ -136,6 +136,9 @@ namespace {
         bool visiblePane(size_t index, VisiblePane& out) const override;
         size_t count() const override;
         size_t activeIndex() const override;
+        u64 tabId(size_t index) const override {
+            return index < count_ ? tabs[index].id : 0;
+        }
         StringView title(size_t index) const override;
         bool key(const plt::KeyInput& input) override;
         bool text(const plt::TextInput& input) override;
@@ -177,6 +180,7 @@ namespace {
         // Only live slots own their tab storage. Terminal arenas are
         // separate because retained cells can outlive the tab.
         struct Tab {
+            u64 id = 0;
             TabDecoration decoration;
             ObjPool* storage = nullptr;
             Pane* panes = nullptr;
@@ -645,6 +649,7 @@ void SessionSetImpl::newSession() {
     const u16 rows = composer.geometry.rows != 0 ? composer.geometry.rows : 1;
     Pane pane = spawnPane(nextSessionId_, columns, rows);
     Tab tab;
+    tab.id = pane.id;
     try {
         tab.storage = ObjPool::fromMemoryRaw();
         tab.layout = tab.storage->make<PaneLayout>();

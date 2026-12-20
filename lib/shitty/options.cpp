@@ -1286,7 +1286,7 @@ void OptionsParser::parse() {
             if (nativePreferences.find(StringView(u8"automaticTheme")) && appearanceSource < OptionSource::Native) {
                 appearanceSource = OptionSource::Native;
             }
-            if ((int)(appearanceSource) >= (int)(schemeSource)) {
+            if (schemeSource != OptionSource::CmdLine && appearanceSource >= schemeSource) {
                 schemeName = appearanceName;
                 schemeSource = appearanceSource;
                 schemeFlag = appearanceFlag;

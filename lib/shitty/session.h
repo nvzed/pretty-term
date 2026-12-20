@@ -60,6 +60,16 @@ struct SessionSet {
     // its state first and then notifies
     // composer.sessionsChangedListeners.
     virtual size_t count() const = 0;
+    // Stable across pane changes and tab compaction. Zero means no tab.
+    virtual u64 tabId(size_t index) const = 0;
+    size_t indexForTab(u64 id) const {
+        for (size_t index = 0; index < count(); ++index) {
+            if (tabId(index) == id) {
+                return index;
+            }
+        }
+        return count();
+    }
     virtual size_t activeIndex() const = 0;
     // The session's last published title; empty until its shell set one.
     virtual stl::StringView title(size_t index) const = 0;

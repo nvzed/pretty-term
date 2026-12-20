@@ -135,6 +135,15 @@ namespace {
 
     static_assert(sizeof(PushConstants) == 128, "Metal push constant layout mismatch");
 
+    // Updates may omit idle panes. Retain their presentation values, never
+    // the borrowed TerminalUpdate pointer, alongside their grid rectangles.
+    struct PanePresentation {
+        u32 hoveredHyperlink = 0;
+        u32 hoveredLinkBegin = 0;
+        u32 hoveredLinkEnd = 0;
+        bool screenReverse = false;
+    };
+
     struct PresentationState {
         TerminalCursor cursor;
         Rect selection;
@@ -144,10 +153,6 @@ namespace {
         Color selectionForeground;
         Color selectionBackground;
         u8 selectionColorMask = 0;
-        u32 hoveredHyperlink = 0;
-        u32 hoveredLinkBegin = 0;
-        u32 hoveredLinkEnd = 0;
-        bool screenReverse = false;
         bool blinkVisible = true;
         bool cursorBlink = false;
     };
@@ -230,6 +235,7 @@ namespace {
         // The rects of the frame being presented, kept for the
         // double-size line mapping in buildCellUpdates().
         Vector<PaneFrame> frameRects;
+        Vector<PanePresentation> paneStates;
         bool structureValid = false;
         u16 cellColumns = 0;
         u16 cellRows = 0;
@@ -650,13 +656,30 @@ u32 MetalRendererImpl::buildCellUpdates(PresentationFrame& frame) {
     }
     auto* const updates = (GpuCellUpdate*)(frame.cellBuffer.contents);
     u32 updateCount = 0;
+    const PaneFrame* pane = nullptr;
     for (u32 sourceIndex = 0; sourceIndex < count; ++sourceIndex) {
         const u32 sourceRow = sourceIndex / cellColumns;
         const u32 sourceColumn = sourceIndex - sourceRow * cellColumns;
         const u32 rowIndex = sourceRow * cellColumns;
         const u8 lineAttribute = (u8)(cells[sourceIndex].lineAttribute);
+        // Each contiguous run belongs to one pane. Resolve local link
+        // ranges and inverse video on the upload copy, leaving retained
+        // cells unchanged when the pointer moves or reverse video toggles.
+        if (!pane || sourceColumn == 0 || sourceColumn >= pane->cellX + pane->columns) {
+            pane = paneAt((u16)sourceColumn, (u16)sourceRow);
+        }
+        GpuCell cell = cells[sourceIndex];
+        if (pane) {
+            const auto& local = paneStates[pane - &frameRects[0]];
+            const u32 offset = (sourceRow - pane->cellY) * pane->columns + sourceColumn - pane->cellX;
+            const bool link = (cell.hyperlink && cell.hyperlink == local.hoveredHyperlink) ||
+                              (offset >= local.hoveredLinkBegin && offset < local.hoveredLinkEnd);
+            cell.hyperlink = link ? 1u : 0u;
+            if (local.screenReverse) {
+                cell.attributes ^= gpuInverse;
+            }
+        }
         if (lineAttribute == 0) {
-            GpuCell cell = cells[sourceIndex];
             if ((cell.attributes & gpuDoubleWidth) != 0 && (sourceColumn + 1 >= cellColumns || (cells[sourceIndex + 1].attributes & gpuDoubleWidthContinuation) == 0)) {
                 cell.attributes &= ~gpuDoubleWidth;
             }
@@ -666,7 +689,6 @@ u32 MetalRendererImpl::buildCellUpdates(PresentationFrame& frame) {
         // Double-size lines double within their pane: the mapping is
         // pane-local, so a split pane's wide text cannot spill into its
         // neighbour.
-        const PaneFrame* const pane = paneAt((u16)(sourceColumn), (u16)(sourceRow));
         if (pane == nullptr) {
             continue;
         }
@@ -675,9 +697,9 @@ u32 MetalRendererImpl::buildCellUpdates(PresentationFrame& frame) {
         if (localColumn * 2 >= pane->columns) {
             continue;
         }
-        updates[updateCount++] = {sourceIndex, rowIndex + outputColumn, cells[sourceIndex]};
+        updates[updateCount++] = {sourceIndex, rowIndex + outputColumn, cell};
         if (localColumn * 2 + 1 < pane->columns) {
-            updates[updateCount++] = {sourceIndex, rowIndex + outputColumn + 1, cells[sourceIndex]};
+            updates[updateCount++] = {sourceIndex, rowIndex + outputColumn + 1, cell};
         }
     }
     return updateCount;
@@ -700,10 +722,6 @@ void MetalRendererImpl::capture(const TerminalUpdate& update, const PaneFrame& f
     state.selectionForeground = update.selectionForeground;
     state.selectionBackground = update.selectionBackground;
     state.selectionColorMask = update.selectionColorMask;
-    state.hoveredHyperlink = update.hoveredHyperlink;
-    state.hoveredLinkBegin = update.hoveredLinkBegin;
-    state.hoveredLinkEnd = update.hoveredLinkEnd;
-    state.screenReverse = update.screenReverse;
     state.blinkVisible = update.blinkVisible;
     state.cursorBlink = update.cursorBlink;
     stateValid = true;
@@ -781,7 +799,7 @@ bool MetalRendererImpl::draw() {
         state.cursor.posX,
         state.cursor.posY,
         (u32)(state.cursor.style),
-        state.screenReverse ? 1u : 0u,
+        0u, // Inverse video already resolved per pane.
         state.selection.tl.x,
         state.selection.tl.y,
         state.selection.br.x,
@@ -793,9 +811,9 @@ bool MetalRendererImpl::draw() {
         state.selectionColorMask,
         state.blinkVisible ? 1u : 0u,
         state.cursorBlink ? 1u : 0u,
-        state.hoveredHyperlink,
-        state.hoveredLinkBegin,
-        state.hoveredLinkEnd,
+        1u, // Uploads mark hovered cells with hyperlink 1.
+        0u,
+        0u,
         updateCount,
         composer.opts->cursorKeepSelectionFg ? 1u : 0u,
         state.paneColumns,
@@ -951,9 +969,21 @@ bool MetalRendererImpl::updatePanesOnce(const PaneFrame* frames, size_t count) {
         cellRows = composer.geometry.rows;
         structureValid = true;
     }
+    const size_t previousCount = frameRects.length();
     frameRects.clear();
     for (size_t index = 0; index < count; ++index) {
-        frameRects.pushBack(frames[index]);
+        PaneFrame rect = frames[index];
+        rect.update = nullptr;
+        frameRects.pushBack(rect);
+        if (index == paneStates.length()) {
+            paneStates.pushBack(PanePresentation{});
+        }
+        if (const TerminalUpdate* update = frames[index].update) {
+            paneStates.mut(index) = {update->hoveredHyperlink, update->hoveredLinkBegin,
+                                     update->hoveredLinkEnd, update->screenReverse};
+        } else if (index >= previousCount || paneIdentity[index]) {
+            paneStates.mut(index) = PanePresentation{};
+        }
     }
     fillSeparators(frames, count);
     // Slots a different pane now owns: blank the previous occupant's
