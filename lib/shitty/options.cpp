@@ -1224,15 +1224,37 @@ void OptionsParser::parse() {
         automaticTheme = getBool("automaticTheme");
         get("lightScheme", lightScheme);
         get("darkScheme", darkScheme);
-        if (!TerminalColorScheme::find(lightScheme) || !TerminalColorScheme::find(darkScheme)) {
-            raiseError(StringView(u8"unknown lightScheme or darkScheme"));
+        if (!TerminalColorScheme::find(lightScheme)) {
+            raiseError(StringView(u8"-lightScheme: unknown scheme: "), lightScheme, StringView(u8"; use -listColorSchemes"));
         }
-        if (automaticTheme && schemeSource != OptionSource::CmdLine) {
-            get(darkAppearance ? "darkScheme" : "lightScheme", schemeName, &schemeSource);
+        if (!TerminalColorScheme::find(darkScheme)) {
+            raiseError(StringView(u8"-darkScheme: unknown scheme: "), darkScheme, StringView(u8"; use -listColorSchemes"));
+        }
+        // Which flag supplied the scheme that actually gets applied, so a
+        // bad name is reported against the option the user wrote.
+        const char* schemeFlag = "colorScheme";
+        if (automaticTheme) {
+            // lightScheme/darkScheme carry hard defaults, so get() always
+            // answers and a naive override would discard an explicit
+            // colorScheme from TOML or the native settings. Compare
+            // sources instead: the appearance scheme wins only when it was
+            // chosen at least as authoritatively. That keeps -colorScheme
+            // pinned (as documented) and lets an explicit colorScheme beat
+            // the default pair, while a configured lightScheme/darkScheme
+            // still replaces a configured colorScheme.
+            OptionSource appearanceSource = OptionSource::NONE;
+            StringView appearanceName;
+            const char* const appearanceFlag = darkAppearance ? "darkScheme" : "lightScheme";
+            get(appearanceFlag, appearanceName, &appearanceSource);
+            if ((int)(appearanceSource) >= (int)(schemeSource)) {
+                schemeName = appearanceName;
+                schemeSource = appearanceSource;
+                schemeFlag = appearanceFlag;
+            }
         }
         const TerminalColorScheme* scheme = TerminalColorScheme::find(schemeName);
         if (scheme == nullptr) {
-            raiseError(StringView(u8"-colorScheme: unknown scheme: "), schemeName, StringView(u8"; use -listColorSchemes"));
+            raiseError(StringView(u8"-"), StringView(schemeFlag), StringView(u8": unknown scheme: "), schemeName, StringView(u8"; use -listColorSchemes"));
         }
         vt.fg = scheme->foregroundColor();
         vt.bg = scheme->backgroundColor();

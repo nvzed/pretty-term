@@ -8,6 +8,7 @@
 #include "options.h"
 
 #include <std/sys/fd.h>
+#include <std/sys/throw.h>
 #include <std/tst/ut.h>
 #include <std/lib/buffer.h>
 #include <std/mem/obj_pool.h>
@@ -50,6 +51,68 @@ STD_TEST_SUITE(Options) {
         auto* dark = Options::create(*pool, *Brand::generic(), args, 2, OptionsLoad::Reload, false, true);
         STD_INSIST(light->automaticTheme && dark->automaticTheme);
         STD_INSIST(!(light->vt.bg == dark->vt.bg));
+    }
+
+    STD_TEST(AnExplicitSchemeSurvivesAutomaticAppearance) {
+        // lightScheme/darkScheme have hard defaults, so a naive override
+        // replaced whatever colorScheme the config named. An explicit
+        // TOML scheme must win over the default light/dark pair; a
+        // TOML lightScheme/darkScheme must still win over it, and
+        // -colorScheme must pin the theme as documented.
+        auto pool = ObjPool::fromMemory();
+        char program[] = "pt";
+        char configOption[] = "-config";
+
+        Buffer schemeConfig = writeTempConfig(StringView(u8"automaticTheme = true\ncolorScheme = \"3024 Night\"\n"));
+        char* schemeArgs[] = {program, configOption, schemeConfig.cStr(), nullptr};
+        auto* scheme = Options::create(*pool, *Brand::generic(), schemeArgs, 3);
+        STD_INSIST(scheme->automaticTheme);
+        // 3024 Night's background (#090300), not Builtin Tango Light's.
+        const Color nightBackground{0x09, 0x03, 0x00};
+        STD_INSIST(scheme->vt.bg == nightBackground);
+        STD_INSIST(scheme->colorScheme == StringView(u8"3024 Night"));
+
+        // An explicit lightScheme does replace it.
+        Buffer lightConfig = writeTempConfig(StringView(u8"automaticTheme = true\ncolorScheme = \"3024 Night\"\nlightScheme = \"classic\"\n"));
+        char* lightArgs[] = {program, configOption, lightConfig.cStr(), nullptr};
+        auto* light = Options::create(*pool, *Brand::generic(), lightArgs, 3);
+        const Color classicBackground{0x00, 0x00, 0x00};
+        const Color classicForeground{0xff, 0xff, 0xff};
+        STD_INSIST(light->vt.bg == classicBackground);
+        STD_INSIST(light->vt.fg == classicForeground);
+
+        // -colorScheme pins the theme even with automatic switching on.
+        Buffer autoConfig = writeTempConfig(StringView(u8"automaticTheme = true\n"));
+        char schemeFlag[] = "-colorScheme";
+        char pinned[] = "3024 Night";
+        char* pinnedArgs[] = {program, configOption, autoConfig.cStr(), schemeFlag, pinned, nullptr};
+        auto* fixed = Options::create(*pool, *Brand::generic(), pinnedArgs, 5);
+        STD_INSIST(fixed->automaticTheme);
+        STD_INSIST(fixed->vt.bg == nightBackground);
+    }
+
+    STD_TEST(AnUnknownAppearanceSchemeNamesTheDirtyFlag) {
+        // The error must point at lightScheme/darkScheme when that is
+        // what the config set, not at -colorScheme.
+        auto pool = ObjPool::fromMemory();
+        char program[] = "pt";
+        char configOption[] = "-config";
+        Buffer config = writeTempConfig(StringView(u8"automaticTheme = true\nlightScheme = \"No Such Scheme\"\n"));
+        char* argv[] = {program, configOption, config.cStr(), nullptr};
+        // description() views into the exception's own buffer, which dies
+        // with the catch block; copy it out before inspecting.
+        Buffer message;
+        try {
+            // A reload does not print the usage banner the startup path
+            // emits, so the exception text is what the caller sees.
+            Options::create(*pool, *Brand::generic(), argv, 3, OptionsLoad::Reload);
+        } catch (Exception& error) {
+            const StringView description = error.description();
+            message.append(description.data(), description.length());
+        }
+        STD_INSIST(!message.empty());
+        // raiseError prefixes the flag: "-lightScheme: unknown scheme:".
+        STD_INSIST(StringView(message).search(StringView(u8"lightScheme")) != nullptr);
     }
 
     STD_TEST(CursorKeepSelectionFgFlag) {
