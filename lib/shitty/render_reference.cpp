@@ -129,7 +129,6 @@ namespace {
 
         static int minimum(int left, int right);
         static int maximum(int left, int right);
-        static bool selected(const TerminalUpdate& update, const TerminalCell& cell, int column, int row);
         static u8 mix(u8 foreground, u8 background, u8 coverage);
         static Color blend(Color foreground, Color background, u8 coverage);
         static bool sameColor(Color left, Color right);
@@ -253,26 +252,31 @@ int ReferenceRendererImpl::maximum(int left, int right) {
     return left > right ? left : right;
 }
 
-bool ReferenceRendererImpl::sameColor(Color left, Color right) {
-    return left.red == right.red && left.green == right.green && left.blue == right.blue;
+namespace {
+    // The same rule the GPU shaders use, so the reference renderer cannot
+    // drift from them. Both the rect and the cell are pane-local here, and
+    // so is the column bound, which keeps everything in one coordinate
+    // space - no origin translation that could truncate when the window
+    // border is not a whole cell. The GPU path needs the pane origin
+    // because it compares window cells; this one does not.
+    bool selectionCoversCell(const TerminalUpdate& update, int paneColumnCount, const TerminalCell& cell, int column, int row) {
+        if (update.snappedSelection.empty()) {
+            return false;
+        }
+        const Rect& selection = update.snappedSelection;
+        const u32 paneColumns = 0u | ((u32)(paneColumnCount) << 16);
+        const auto covers = [&](int x) {
+            return selectionCovers(paneColumns, selection.rectangular,
+                selection.tl.x, selection.tl.y,
+                selection.br.x, selection.br.y,
+                x, row);
+        };
+        return covers(column) || (cell.dwidth && covers(column + 1));
+    }
 }
 
-bool ReferenceRendererImpl::selected(const TerminalUpdate& update, const TerminalCell& cell, int column, int row) {
-    const Rect& selection = update.snappedSelection;
-    if (selection.empty()) {
-        return false;
-    }
-    // Both the rect and the cell are pane-local here, so "the whole row
-    // between the endpoints" already means the pane's own row. The GPU
-    // path compares window cells instead and needs the pane bound; see
-    // selectionCovers() and selectedCoordinate() in render.comp.
-    const auto contains = [&](int x) {
-        if (selection.rectangular) {
-            return row >= selection.tl.y && row <= selection.br.y && x >= selection.tl.x && x < selection.br.x;
-        }
-        return (row > selection.tl.y && row < selection.br.y) || (row == selection.tl.y && x >= selection.tl.x && (row < selection.br.y || x < selection.br.x)) || (row == selection.br.y && x < selection.br.x && (row > selection.tl.y || x > selection.tl.x));
-    };
-    return contains(column) || (cell.dwidth && contains(column + 1));
+bool ReferenceRendererImpl::sameColor(Color left, Color right) {
+    return left.red == right.red && left.green == right.green && left.blue == right.blue;
 }
 
 u8 ReferenceRendererImpl::mix(u8 foreground, u8 background, u8 coverage) {
@@ -471,7 +475,7 @@ void ReferenceRendererImpl::renderCell(const TerminalUpdate& update, const PaneS
     if ((source.inverse != 0) != update.screenReverse) {
         xchg(foreground, background);
     }
-    const bool selectedCell = selected(update, source, column, row);
+    const bool selectedCell = selectionCoversCell(update, state.columns, source, column, row);
     if (selectedCell) {
         if (update.selectionColorMask == 0) {
             xchg(foreground, background);
