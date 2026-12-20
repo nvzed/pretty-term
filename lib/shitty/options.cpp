@@ -1250,6 +1250,15 @@ void OptionsParser::parse() {
                 schemeName = appearanceName;
                 schemeSource = appearanceSource;
                 schemeFlag = appearanceFlag;
+            } else if (schemeSource != OptionSource::CmdLine) {
+                // An explicit -colorScheme pins the theme even with
+                // automatic switching on; that is documented, so stay
+                // quiet. A colorScheme from TOML or the native settings
+                // instead silently defeats automaticTheme, which the
+                // README tells users not to combine - say so once.
+                sysE << brand.identifier() << StringView(u8": automaticTheme is set but colorScheme names an explicit scheme; ")
+                     << StringView(u8"the appearance will not switch (use lightScheme/darkScheme, or drop colorScheme)")
+                     << endL;
             }
         }
         const TerminalColorScheme* scheme = TerminalColorScheme::find(schemeName);

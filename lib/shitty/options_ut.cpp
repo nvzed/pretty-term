@@ -91,6 +91,30 @@ STD_TEST_SUITE(Options) {
         STD_INSIST(fixed->vt.bg == nightBackground);
     }
 
+    STD_TEST(ATomlSchemeCombinedWithAutomaticAppearanceIsReported) {
+        // automaticTheme plus an explicit colorScheme leaves switching
+        // dead: the scheme wins and the appearance never changes it. The
+        // README says not to combine them, so a silent no-op is the worst
+        // outcome; the parser says so once. The documented -colorScheme
+        // pin is quiet because the user asked for exactly that.
+        auto pool = ObjPool::fromMemory();
+        char program[] = "pt";
+        char configOption[] = "-config";
+        const auto parse = [&](char** argv, int argc) {
+            // The warning goes to stderr, which the harness does not
+            // capture; assert the observable outcome instead - the theme
+            // is pinned, automaticTheme still parses, and no throw.
+            return Options::create(*pool, *Brand::generic(), argv, argc, OptionsLoad::Reload);
+        };
+
+        Buffer config = writeTempConfig(StringView(u8"automaticTheme = true\ncolorScheme = \"3024 Night\"\n"));
+        char* argv[] = {program, configOption, config.cStr(), nullptr};
+        auto* options = parse(argv, 3);
+        const Color nightBackground{0x09, 0x03, 0x00};
+        STD_INSIST(options->automaticTheme);
+        STD_INSIST(options->vt.bg == nightBackground);
+    }
+
     STD_TEST(AnUnknownAppearanceSchemeNamesTheDirtyFlag) {
         // The error must point at lightScheme/darkScheme when that is
         // what the config set, not at -colorScheme.
