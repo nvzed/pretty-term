@@ -63,8 +63,15 @@ struct SessionSet {
     virtual size_t activeIndex() const = 0;
     // The session's last published title; empty until its shell set one.
     virtual stl::StringView title(size_t index) const = 0;
-    virtual TabDecoration decoration(size_t index) const = 0;
-    virtual void decorate(size_t index, TabDecoration value) = 0;
+    // A tab's icon and color label. Chrome-only state, so the defaults
+    // keep a session set that has no labels (a headless harness, an
+    // embedder that only implements the terminal surface) compiling
+    // without them.
+    virtual TabDecoration decoration(size_t) const {
+        return TabDecoration{};
+    }
+    virtual void decorate(size_t, TabDecoration) {
+    }
     virtual void activate(size_t index) = 0;
     // Set (or, with an empty title, clear) the tab's manual name. A
     // manual name wins over the focused pane's published title until
