@@ -451,21 +451,38 @@ void CsdTabsUi::updateStatus(NSView* content) {
     status.backgroundColor = csdColor(opts.vt.bg, 1);
     status.textColor = csdColor(opts.vt.fg, 1);
     SessionSet& sessions = *composer.sessions;
-    VisiblePane focused{};
     const size_t count = sessions.visiblePaneCount();
+    VisiblePane focused{};
+    bool haveFocused = false;
     for (size_t i = 0; i < count; ++i) {
-        if (sessions.visiblePane(i, focused) && focused.focused) {
+        // Stop once the focused pane is described: a tab with no focused
+        // pane must not report the zeroes of a default-constructed
+        // VisiblePane as a 0x0 grid.
+        if (!sessions.visiblePane(i, focused)) {
+            continue;
+        }
+        if (focused.focused) {
+            haveFocused = true;
             break;
         }
     }
     Buffer format(opts.statusFormat);
-    NSMutableString* text = [NSMutableString stringWithFormat:@"  %s", format.cStr()];
+    NSString* pattern = [NSString stringWithUTF8String:format.cStr()] ?: @"";
+    NSMutableString* text = [NSMutableString stringWithFormat:@"  %@", pattern];
     auto replace = [&](NSString* key, NSString* value) {
         [text replaceOccurrencesOfString:key withString:value options:0 range:NSMakeRange(0, text.length)];
     };
     replace(@"{tab}", [NSString stringWithFormat:@"%zu/%zu", sessions.activeIndex() + 1, sessions.count()]);
+    // "{panes} panes" is the shipped format's literal; singularise it
+    // before the bare token expands, and leave any other phrasing to the
+    // user's own text.
+    if (count == 1) {
+        replace(@"{panes} panes", @"1 pane");
+    }
     replace(@"{panes}", [NSString stringWithFormat:@"%zu", count]);
-    replace(@"{grid}", [NSString stringWithFormat:@"%u×%u", focused.columns, focused.rows]);
+    replace(@"{grid}", haveFocused
+        ? [NSString stringWithFormat:@"%u×%u", focused.columns, focused.rows]
+        : @"—");
     replace(@"{font}", [NSString stringWithFormat:@"%u", composer.fontSize]);
     // Expand untrusted shell text last, so it cannot introduce tokens.
     Buffer title(sessions.title(sessions.activeIndex()));

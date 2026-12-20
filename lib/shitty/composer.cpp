@@ -186,8 +186,14 @@ void ComposerVtHost::requestResizeCells(u32 columns, u32 rows) {
     requestResize((u32)(composer.layout.insetLeft + composer.layout.insetRight) + 2u * composer.layout.borderPixels + columns * composer.geometry.cellPixelWidth, (u32)(composer.layout.insetTop + composer.layout.insetBottom) + 2u * composer.layout.borderPixels + rows * composer.geometry.cellPixelHeight);
 }
 
+u16 Composer::statusBarThickness() const {
+    // 23 points: the mono-digitis 11pt label plus the padding the chrome
+    // gives it. Zero when the bar is off.
+    return opts != nullptr && opts->statusBar ? 23 : 0;
+}
+
 void Composer::setTabStrip(TabPosition position, u16 thicknessPoints) {
-    const u16 status = opts->statusBar ? 23 : 0;
+    const u16 status = statusBarThickness();
     if (position == tabStripPosition && thicknessPoints == tabStripThickness && statusThickness == status) {
         return;
     }
@@ -321,6 +327,9 @@ void Composer::setOptions(const Options* options) {
     opts = options;
     vtConfig.config = &options->vt;
     layout.borderPixels = scaledBorder(options->border, contentScale);
+    // A reload can flip statusBar without touching the tab strip, so the
+    // reservation is derived here too rather than only in setTabStrip().
+    statusThickness = statusBarThickness();
 }
 
 float Composer::boxDrawingStroke() const {

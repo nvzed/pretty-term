@@ -8,6 +8,8 @@
 #include "session.h"
 #include "startup.h"
 #include "composer.h"
+#include "brand.h"
+#include "options.h"
 
 #include <lib/vterm/fatal.h>
 #include <lib/vterm/vterm.h>
@@ -602,6 +604,31 @@ STD_TEST_SUITE(SessionSet) {
                 STD_INSIST(update->rows[row].row == row && update->rows[row].cells != nullptr);
             }
         }
+    }
+
+    STD_TEST(StatusBarInsetFollowsOptionsWithoutAStripChange) {
+        // A reload can flip statusBar on its own. The reservation is
+        // derived in setOptions() as well as setTabStrip(), so the grid
+        // inset tracks the option even when the strip is untouched.
+        Harness harness;
+        auto pool = ObjPool::fromMemory();
+        char program[] = "st";
+        char statusFlag[] = "-statusBar";
+        char* withStatus[] = {program, statusFlag, nullptr};
+        char* withoutStatus[] = {program, nullptr};
+
+        harness.composer.setOptions(Options::create(*pool, *Brand::generic(), withStatus, 2));
+        STD_INSIST(harness.composer.statusThickness == 23);
+        harness.composer.resizeWindow(80, 24);
+        const u16 withBar = harness.composer.layout.insetBottom;
+        STD_INSIST(withBar > 0);
+
+        // Off again: setOptions alone must clear the reservation.
+        harness.composer.setOptions(Options::create(*pool, *Brand::generic(), withoutStatus, 1));
+        STD_INSIST(harness.composer.statusThickness == 0);
+        harness.composer.resizeWindow(80, 24);
+        STD_INSIST(harness.composer.layout.insetBottom == 0);
+        STD_INSIST(harness.composer.layout.insetBottom < withBar);
     }
 
     STD_TEST(CollapsedPanesCannotReceiveFocus) {
