@@ -37,8 +37,12 @@ Renderer* Renderer::create(Composer& composer, stl::ObjPool& pool, const plt::Re
     // Say so instead of leaving a translucent config silently opaque on
     // Vulkan and headless, where the option parses but paints nothing.
     // Every backend entry point runs through here, so the note is not
-    // limited to the interactive startup path.
-    if (composer.opts != nullptr && composer.opts->backgroundOpacity < 100 && context.backend != plt::RenderBackend::Cocoa) {
+    // limited to the interactive startup path; it is a statement about the
+    // configuration, so it is said once rather than on every renderer the
+    // surface replaces.
+    static bool reportedOpaqueBackend = false;
+    if (!reportedOpaqueBackend && composer.opts != nullptr && composer.opts->backgroundOpacity < 100 && context.backend != plt::RenderBackend::Cocoa) {
+        reportedOpaqueBackend = true;
         sysE << composer.brand->identifier()
              << stl::StringView(u8": backgroundOpacity is only honored by the macOS renderer; drawing opaque")
              << endL;
