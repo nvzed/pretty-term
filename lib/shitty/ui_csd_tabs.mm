@@ -276,6 +276,7 @@ namespace {
         // the strip (a lone session keeps the clean native title).
         NSArray<NSString*>* labels = nil;
         NSArray<NSColor*>* dots = nil;
+        NSArray<NSNumber*>* icons = nil;
         size_t active = 0;
         bool applyPending = false;
         CGFloat tabsLeft = 0;
@@ -429,9 +430,44 @@ namespace {
     constexpr int moreAgentsStart = agentIconStart + 8;
 
     static NSArray<NSString*>* tabIcons() {
-        return @[@"", @"⌘", @"⚙️", @"📁", @"🌐", @"🧪", @"🚀", @"🔒", @"📝",
-          @"⬡", @"◉", @"✳", @"π", @"◈", @"✦", @"✧", @"◇",
-          @"△", @"✺", @"◌", @"⌬", @"✴", @"❖", @"⎔", @"✣"];
+        return @[@"", @"⌘", @"⚙️", @"📁", @"🌐", @"🧪", @"🚀", @"🔒", @"📝"];
+    }
+
+    struct AgentLogo {
+        const char* png;
+        bool monochrome;
+    };
+    constexpr AgentLogo agentLogos[] = {
+#include "agent_icons/logos.inc"
+    };
+    constexpr NSUInteger agentCount = sizeof(agentLogos) / sizeof(agentLogos[0]);
+
+    static NSImage* agentImage(NSUInteger icon, NSColor* tint = nil) {
+        if (icon < agentIconStart || icon >= agentIconStart + agentCount) {
+            return nil;
+        }
+        const NSUInteger index = icon - agentIconStart;
+        const AgentLogo& logo = agentLogos[index];
+        static NSImage* cache[agentCount];
+        if (!cache[index]) {
+            NSData* data = [[NSData alloc] initWithBase64EncodedString:@(logo.png) options:0];
+            NSImage* image = [[NSImage alloc] initWithData:data];
+            [data release];
+            image.size = NSMakeSize(16, 16);
+            [image setTemplate:logo.monochrome];
+            cache[index] = image;
+        }
+        NSImage* image = cache[index];
+        if (!tint || !logo.monochrome) {
+            return image;
+        }
+        // Tabs use terminal colors, which can differ from the system menu.
+        return [NSImage imageWithSize:image.size flipped:NO drawingHandler:^BOOL(NSRect bounds) {
+            [image drawInRect:bounds];
+            [tint setFill];
+            NSRectFillUsingOperation(bounds, NSCompositingOperationSourceIn);
+            return YES;
+        }];
     }
 
     static NSArray<NSColor*>* tabColors() {
@@ -451,11 +487,20 @@ namespace {
         [circle stroke];
     }
 
-    static void drawTabTitle(NSString* title, NSColor* color, NSRect rect, NSDictionary* attributes) {
+    static void drawTabTitle(NSString* title, NSColor* color, NSUInteger icon, NSRect rect, NSDictionary* attributes) {
         if (color != NSColor.clearColor && rect.size.width >= dotSize) {
             drawDot(color, NSMakeRect(rect.origin.x, NSMidY(rect) - dotSize / 2, dotSize, dotSize));
             rect.origin.x += dotSize + 5;
             rect.size.width -= dotSize + 5;
+        }
+        if (rect.size.width >= 14) {
+            if (NSImage* logo = agentImage(icon, attributes[NSForegroundColorAttributeName])) {
+                const NSRect box = NSMakeRect(rect.origin.x, floor(NSMidY(rect)) - 7, 14, 14);
+                [logo drawInRect:box fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                        fraction:1 respectFlipped:YES hints:nil];
+                rect.origin.x += 19;
+                rect.size.width -= 19;
+            }
         }
         if (rect.size.width > 0) {
             [title drawWithRect:rect options:NSStringDrawingUsesLineFragmentOrigin attributes:attributes context:nil];
@@ -478,6 +523,7 @@ void CsdTabsUi::project() {
     const size_t count = sessions->count();
     NSMutableArray<NSString*>* next = nil;
     NSMutableArray<NSColor*>* colors = nil;
+    NSMutableArray* iconsNext = [NSMutableArray arrayWithCapacity:count];
     if (count >= 2) {
         next = [NSMutableArray arrayWithCapacity:(NSUInteger)(count)];
         colors = [NSMutableArray arrayWithCapacity:count];
@@ -492,6 +538,7 @@ void CsdTabsUi::project() {
             Buffer label(title);
             NSString* const text = [NSString stringWithUTF8String:label.cStr()];
             const TabDecoration decoration = sessions->decoration(at);
+            [iconsNext addObject:@((unsigned)decoration.icon)];
             [next addObject:decoratedTitle(text ?: @"", decoration)];
             [colors addObject:decoration.color < palette.count ? palette[decoration.color] : NSColor.clearColor];
         }
@@ -501,6 +548,8 @@ void CsdTabsUi::project() {
     labels = next;
     [dots release];
     dots = [colors retain];
+    [icons release];
+    icons = [iconsNext retain];
     active = sessions->activeIndex();
     if (applyPending) {
         return;
@@ -1167,16 +1216,14 @@ static void addDecorationMenus(NSMenu* menu, PaneMenuActionTarget* target) {
             NSMenuItem* agents = [choices addItemWithTitle:@"AI Agents" action:nil keyEquivalent:@""];
             NSMenu* agentChoices = [[[NSMenu alloc] initWithTitle:@"AI Agents"] autorelease];
             agents.submenu = agentChoices;
-            for (NSUInteger i = agentIconStart; i < moreAgentsStart; ++i) {
-                NSString* label = [NSString stringWithFormat:@"%@  %@", symbols[i], names[i]];
-                addMenuItem(agentChoices, target, label, iconTag + (int)i, YES, @"", 0);
-            }
             NSMenuItem* more = [agentChoices addItemWithTitle:@"More Agents" action:nil keyEquivalent:@""];
             NSMenu* moreChoices = [[[NSMenu alloc] initWithTitle:@"More Agents"] autorelease];
             more.submenu = moreChoices;
-            for (NSUInteger i = moreAgentsStart; i < symbols.count; ++i) {
-                NSString* label = [NSString stringWithFormat:@"%@  %@", symbols[i], names[i]];
-                addMenuItem(moreChoices, target, label, iconTag + (int)i, YES, @"", 0);
+            for (NSUInteger i = agentIconStart; i < agentIconStart + agentCount; ++i) {
+                NSMenu* destination = i < moreAgentsStart ? agentChoices : moreChoices;
+                addMenuItem(destination, target, names[i], iconTag + (int)i, YES, @"", 0,
+                            destination == agentChoices ? agentChoices.numberOfItems - 1 : -1);
+                [destination itemWithTag:iconTag + (int)i].image = agentImage(i);
             }
         }
     }
@@ -1803,7 +1850,7 @@ namespace {
             continue;
         }
         const NSRect text = NSMakeRect(cell.origin.x + leading, cell.origin.y + (height - size.height) / 2, available, size.height);
-        drawTabTitle(label, owner->dots[at], text, attributes);
+        drawTabTitle(label, owner->dots[at], [owner->icons[at] unsignedIntegerValue], text, attributes);
     }
     // The trailing new-tab cell: bare material, a plus, and a hairline
     // against the last tab unless the well already draws that edge.
@@ -2116,7 +2163,7 @@ static NSWindow* menuWindow() {
             [NSGraphicsContext saveGraphicsState];
             NSRectClip(cell);
             const NSRect text = NSMakeRect(textX, midY - size.height / 2, textWidth, size.height);
-            drawTabTitle(label, owner->dots[at], text, labelAttributes);
+            drawTabTitle(label, owner->dots[at], [owner->icons[at] unsignedIntegerValue], text, labelAttributes);
             [NSGraphicsContext restoreGraphicsState];
             [labelAttributes release];
         }

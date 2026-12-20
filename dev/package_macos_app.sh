@@ -36,6 +36,9 @@ command -v iconutil >/dev/null || {
 
 rm -rf "$output_app"
 mkdir -p "$output_app/Contents/MacOS" "$output_app/Contents/Resources"
+licenses="$output_app/Contents/Resources/AgentIcons"
+mkdir -p "$licenses"
+cp lib/shitty/agent_icons/LICENSE.* lib/shitty/agent_icons/README.md "$licenses/"
 
 cp -L "$binary" "$output_app/Contents/MacOS/$executable_name"
 chmod 755 "$output_app/Contents/MacOS/$executable_name"

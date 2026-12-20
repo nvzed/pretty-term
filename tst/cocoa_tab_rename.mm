@@ -249,11 +249,16 @@ int main() {
         NSMenu* agentMenu = [[capturedMenu itemWithTitle:@"Tab Icon"].submenu itemWithTitle:@"AI Agents"].submenu;
         assert(agentMenu.numberOfItems == 9);
         assert([[agentMenu itemAtIndex:0].title containsString:@"Codex"]);
-        activate([agentMenu itemWithTitle:@"⬡  Codex"]);
+        activate([agentMenu itemWithTitle:@"Codex"]);
         assert(sessions.labels[1].icon == 9 && sessions.labels[1].color == 4);
         NSMenu* moreAgents = [agentMenu itemWithTitle:@"More Agents"].submenu;
         assert(moreAgents.numberOfItems == 8);
-        activate([agentMenu itemWithTitle:@"π  Pi"]);
+        for (NSMenu* group in @[agentMenu, moreAgents]) {
+            for (NSMenuItem* item in group.itemArray) {
+                assert(item.submenu || item.image.isValid);
+            }
+        }
+        activate([agentMenu itemWithTitle:@"Pi"]);
         assert(sessions.labels[1].icon == 12);
         assert(sessions.labels[0].icon == 0);
         publishTabs(composer);
